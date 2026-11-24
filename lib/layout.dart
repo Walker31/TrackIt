@@ -17,6 +17,7 @@ import 'package:trackit/widgets/sync_status.dart';
 import 'dart:async';
 import 'package:trackit/services/launch_requests.dart';
 import 'package:trackit/services/notification_service.dart';
+import 'package:trackit/services/nudge_service.dart';
 import 'package:trackit/utils/sms_parser.dart';
 import 'package:trackit/widgets/app_snackbar.dart';
 
@@ -102,7 +103,10 @@ class _LayoutState extends State<Layout> with SingleTickerProviderStateMixin {
   /// A tapped notification: nudges open "add expense".
   void _handlePayload(String payload) {
     if (!mounted) return;
-    if (payload == 'add_expense') _handle(const AddExpenseRequest());
+    if (payload == 'add_expense') {
+      NudgeService().recordTap();
+      _handle(const AddExpenseRequest());
+    }
   }
 
   void _handle(LaunchRequest request) {

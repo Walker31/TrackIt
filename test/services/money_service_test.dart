@@ -42,6 +42,28 @@ void main() {
     expect(b['Amazon card'], 0, reason: 'bill paid off by the transfer');
   });
 
+  test('correcting a balance moves the opening, not spending', () async {
+    final s = AccountService();
+    final bank = Account.create('HDFC', AccountKind.bank, 10000);
+    await s.save(bank);
+    await txn(1200, bank.id);
+    Future<double> now() async => (await s.balances()).first.balance;
+    expect(await now(), 8800);
+
+    final diff = await s.correctBalance(bank.id, 8500.5);
+    expect(diff, closeTo(-299.5, 0.001));
+    expect(await now(), closeTo(8500.5, 0.001));
+    // Spending is unchanged: still the one ₹1,200 entry.
+    final spent = await db.rawQuery(
+      "SELECT SUM(amount) AS t FROM expenses WHERE type != 'income'",
+    );
+    expect(spent.first['t'], 1200);
+
+    expect(await s.correctBalance(bank.id, 8500.5), 0);
+    await s.shiftOpening(bank.id, -diff); // undo
+    expect(await now(), closeTo(8800, 0.001));
+  });
+
   test('archived accounts drop out; transfers need two accounts', () async {
     final s = AccountService();
     final a = Account.create('Old', AccountKind.bank, 100);

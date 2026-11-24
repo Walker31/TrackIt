@@ -186,6 +186,27 @@ class AccountService {
     ];
   }
 
+  /// Make [accountId]'s balance read [actual] (what the bank app or wallet
+  /// shows) by moving its opening balance by the difference, so spending
+  /// reports are untouched. Returns the difference applied.
+  Future<double> correctBalance(String accountId, double actual) async {
+    final current = (await balances()).where((b) => b.account.id == accountId);
+    if (current.isEmpty) throw ArgumentError('No such account.');
+    final diff = actual - current.first.balance;
+    if (diff.abs() < 0.005) return 0;
+    await shiftOpening(accountId, diff);
+    return diff;
+  }
+
+  /// Add [by] to an account's opening balance (used to undo a correction).
+  Future<void> shiftOpening(String accountId, double by) async {
+    final db = await _db.getDatabase();
+    await db.rawUpdate(
+      'UPDATE accounts SET opening_balance = opening_balance + ? WHERE id = ?',
+      [by, accountId],
+    );
+  }
+
   Future<void> transfer({
     required String from,
     required String to,

@@ -76,6 +76,35 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
     );
   }
 
+  /// Set the balance to what the bank shows; the gap goes into the opening
+  /// balance so reports stay as they are.
+  Future<void> _correct(AccountBalance b) async {
+    final a = b.account;
+    final actual = await showDialog<double>(
+      context: context,
+      builder: (_) => _CorrectBalanceDialog(balance: b),
+    );
+    if (actual == null) return;
+    final diff = await AccountService().correctBalance(a.id, actual);
+    _reload();
+    if (!mounted) return;
+    if (diff == 0) {
+      AppSnackbar.info(context, '${a.name} already matches.');
+      return;
+    }
+    final sign = diff > 0 ? '+' : '−';
+    AppSnackbar.success(
+      context,
+      '${a.name} now ${signedRupees(actual)} '
+      '(adjusted $sign${formatRupees(diff.abs())}).',
+      actionLabel: 'Undo',
+      onAction: () async {
+        await AccountService().shiftOpening(a.id, -diff);
+        _reload();
+      },
+    );
+  }
+
   Future<void> _transfer(List<AccountBalance> balances) async {
     final done = await showDialog<bool>(
       context: context,
@@ -143,6 +172,7 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
                                     '/transactions?account=${b.account.id}',
                                   ),
                                   onEdit: () => _editAccount(b.account),
+                                  onCorrect: () => _correct(b),
                                   onArchive: () => _archive(b.account),
                                 ),
                               ),
@@ -207,12 +237,14 @@ class _AccountTile extends StatelessWidget {
   final AccountBalance balance;
   final VoidCallback onOpen;
   final VoidCallback onEdit;
+  final VoidCallback onCorrect;
   final VoidCallback onArchive;
 
   const _AccountTile({
     required this.balance,
     required this.onOpen,
     required this.onEdit,
+    required this.onCorrect,
     required this.onArchive,
   });
 
@@ -264,8 +296,16 @@ class _AccountTile extends StatelessWidget {
               ),
               PopupMenuButton<String>(
                 tooltip: 'Options for ${a.name}',
-                onSelected: (v) => v == 'edit' ? onEdit() : onArchive(),
+                onSelected: (v) => switch (v) {
+                  'edit' => onEdit(),
+                  'correct' => onCorrect(),
+                  _ => onArchive(),
+                },
                 itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'correct',
+                    child: Text('Correct balance'),
+                  ),
                   PopupMenuItem(value: 'edit', child: Text('Edit')),
                   PopupMenuItem(value: 'archive', child: Text('Hide account')),
                 ],
@@ -274,6 +314,87 @@ class _AccountTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Asks what an account really holds; pops the amount.
+class _CorrectBalanceDialog extends StatefulWidget {
+  final AccountBalance balance;
+  const _CorrectBalanceDialog({required this.balance});
+
+  @override
+  State<_CorrectBalanceDialog> createState() => _CorrectBalanceDialogState();
+}
+
+class _CorrectBalanceDialogState extends State<_CorrectBalanceDialog> {
+  late final _controller = TextEditingController(
+    text: _plain(widget.balance.balance),
+  );
+  String? _error;
+
+  static String _plain(double v) =>
+      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final v = double.tryParse(_controller.text.trim());
+    if (v == null) {
+      setState(() => _error = 'Enter an amount');
+      return;
+    }
+    Navigator.pop(context, v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final a = widget.balance.account;
+    final card = a.kind == AccountKind.card;
+    return AlertDialog(
+      title: Text('Correct ${a.name}'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'TrackIt shows ${signedRupees(widget.balance.balance)}. Enter '
+            'what your ${card ? 'card statement' : 'bank or wallet'} shows '
+            'now; the difference is added as an adjustment, not as spending.',
+            style: AppTextStyles.bodySm.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(
+              decimal: true,
+              signed: true,
+            ),
+            inputFormatters: [_signedMoneyFormatter],
+            decoration: InputDecoration(
+              labelText: 'Actual balance',
+              prefixText: '₹ ',
+              helperText: card ? 'What you owe is a negative number' : null,
+              errorText: _error,
+            ),
+            onSubmitted: (_) => _save(),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _save, child: const Text('Save')),
+      ],
     );
   }
 }

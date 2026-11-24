@@ -48,6 +48,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   String? _upiId;
   int _billHour = 19;
   bool _nudges = true;
+  NudgeSettings _nudgeSettings = (
+    startMinute: NudgeService.defaultStart,
+    endMinute: NudgeService.defaultEnd,
+    weekdaysOnly: false,
+  );
   (int, int) _reminderTime = (20, 0);
 
   /// Last finished sync and changes still waiting to upload.
@@ -59,17 +64,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Future<void> _loadReminder() async {
     final r = ReminderService();
-    final (on, time, upi, billHour, nudges) = await (
+    final (on, time, upi, billHour, nudges, nudgeSettings) = await (
       r.enabled(),
       r.time(),
       PrefsService().get('upi_id'),
       PrefsService().getInt(RecurringService.reminderHourKey, 19),
       NudgeService().enabled(),
+      NudgeService().settings(),
     ).wait;
     if (mounted) {
       setState(() {
         _upiId = upi;
         _nudges = nudges;
+        _nudgeSettings = nudgeSettings;
         _billHour = billHour;
         _reminderOn = on;
         _reminderTime = time;
@@ -126,6 +133,43 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     );
     await RecurringService().scheduleReminders();
     if (mounted) setState(() => _billHour = picked.hour);
+  }
+
+  String _minuteLabel(int m) =>
+      TimeOfDay(hour: m ~/ 60, minute: m % 60).format(context);
+
+  /// Pick when nudges may arrive: a start time, then an end time.
+  Future<void> _pickNudgeWindow() async {
+    final s = _nudgeSettings;
+    final start = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(
+        hour: s.startMinute ~/ 60,
+        minute: s.startMinute % 60,
+      ),
+      helpText: 'Nudges from',
+    );
+    if (start == null || !mounted) return;
+    final end = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: s.endMinute ~/ 60, minute: s.endMinute % 60),
+      helpText: 'Nudges until',
+    );
+    if (end == null || !mounted) return;
+    final from = start.hour * 60 + start.minute;
+    final to = end.hour * 60 + end.minute;
+    try {
+      await NudgeService().setWindow(from, to);
+    } on ArgumentError {
+      if (mounted) {
+        AppSnackbar.error(
+          context,
+          'Pick an end time at least an hour after the start.',
+        );
+      }
+      return;
+    }
+    await _loadReminder();
   }
 
   Future<void> _pickReminderTime() async {
@@ -249,21 +293,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   },
           ),
         ),
-        _SettingsTile(
-          icon: Icons.tips_and_updates_outlined,
-          title: 'Daytime nudges',
-          subtitle:
-              'A friendly reminder at a random time between 10 AM and 7:30 PM. '
-              'Skipped once you have added a spend that day.',
-          showChevron: false,
-          trailing: Switch(
-            value: _nudges,
-            onChanged: (v) async {
-              setState(() => _nudges = v);
-              await NudgeService().setEnabled(v);
-            },
-          ),
-        ),
         if (_reminderOn ?? true)
           _SettingsTile(
             icon: Icons.schedule_rounded,
@@ -277,6 +306,53 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
             onTap: _pickReminderTime,
           ),
+        _SettingsTile(
+          icon: Icons.tips_and_updates_outlined,
+          title: 'Daytime nudges',
+          subtitle:
+              'A friendly reminder at a random time in the day. Skipped once '
+              'you have added a spend; fewer if you go quiet for a while.',
+          showChevron: false,
+          trailing: Switch(
+            value: _nudges,
+            onChanged: (v) async {
+              setState(() => _nudges = v);
+              await NudgeService().setEnabled(v);
+            },
+          ),
+        ),
+        if (_nudges) ...[
+          _SettingsTile(
+            icon: Icons.wb_sunny_outlined,
+            title: 'Nudge hours',
+            subtitle: 'Nudges only arrive between these times',
+            trailing: Text(
+              '${_minuteLabel(_nudgeSettings.startMinute)} – '
+              '${_minuteLabel(_nudgeSettings.endMinute)}',
+              style: AppTextStyles.bodyMd.copyWith(fontWeight: FontWeight.w600),
+            ),
+            onTap: _pickNudgeWindow,
+          ),
+          _SettingsTile(
+            icon: Icons.weekend_outlined,
+            title: 'Weekdays only',
+            subtitle: 'No nudges on Saturdays and Sundays',
+            showChevron: false,
+            trailing: Switch(
+              value: _nudgeSettings.weekdaysOnly,
+              onChanged: (v) async {
+                setState(
+                  () => _nudgeSettings = (
+                    startMinute: _nudgeSettings.startMinute,
+                    endMinute: _nudgeSettings.endMinute,
+                    weekdaysOnly: v,
+                  ),
+                );
+                await NudgeService().setWeekdaysOnly(v);
+              },
+            ),
+          ),
+        ],
       ]),
       _section('Recurring', [
         _SettingsTile(
