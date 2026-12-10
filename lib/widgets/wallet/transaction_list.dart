@@ -4,8 +4,7 @@ import '../../theme/app_colors.dart';
 import '../../providers/expense_provider.dart';
 import '../../models/expenses.dart';
 import '../../models/finance/currency.dart';
-import '../app_snackbar.dart';
-import '../confirm_dialog.dart';
+import 'expense_flows.dart';
 import '../empty_state.dart';
 import '../animated/fade_slide_in.dart';
 import '../ledger_row.dart';
@@ -32,43 +31,12 @@ class TransactionList extends StatelessWidget {
 
   List<Expense> get _rows => items ?? provider.monthExpenses;
 
-  Future<void> _confirmDelete(BuildContext context, int expenseId) async {
-    final shouldDelete = await confirmDestructive(
-      context,
-      title: 'Delete transaction?',
-      message: 'It will be removed from this month. You can undo right after.',
-    );
-
-    if (shouldDelete && context.mounted) {
-      final match = _rows.where((x) => x.id == expenseId);
-      if (match.isNotEmpty) {
-        await _deleteWithUndo(context, match.first);
-      }
+  Future<void> _confirmDelete(BuildContext context, Expense expense) async {
+    if (expense.id == null) return;
+    if (await confirmDeleteExpense(context, provider, expense) &&
+        context.mounted) {
+      await deleteExpenseWithUndo(context, provider, expense);
     }
-  }
-
-  Future<void> _deleteWithUndo(BuildContext context, Expense expense) async {
-    await provider.deleteExpense(expense.id!);
-    if (!context.mounted) return;
-    AppSnackbar.info(
-      context,
-      '${formatRupees(expense.amount)} ${expense.isIncome ? 'income' : 'expense'} deleted.',
-      actionLabel: 'Undo',
-      onAction: () => provider.addExpense(
-        Expense(
-          amount: expense.amount,
-          category: expense.category,
-          timestamp: expense.timestamp,
-          description: expense.description,
-          type: expense.type,
-          categoryId: expense.categoryId,
-          subcategoryId: expense.subcategoryId,
-          eventId: expense.eventId,
-          paymentMethod: expense.paymentMethod,
-          attachmentUrl: expense.attachmentUrl,
-        ),
-      ),
-    );
   }
 
   @override
@@ -99,7 +67,10 @@ class TransactionList extends StatelessWidget {
           child: Dismissible(
             key: Key(e.id.toString()),
             direction: DismissDirection.endToStart,
-            onDismissed: (_) => _deleteWithUndo(rootContext, e),
+            // Cancelling slides the row back into place.
+            confirmDismiss: (_) =>
+                confirmDeleteExpense(rootContext, provider, e),
+            onDismissed: (_) => deleteExpenseWithUndo(rootContext, provider, e),
             background: Container(
               alignment: Alignment.centerRight,
               padding: const EdgeInsets.only(right: 20),
@@ -124,10 +95,7 @@ class TransactionList extends StatelessWidget {
               trailingAmount: formatRupees(e.amount),
               trailingColor: e.isIncome ? AppColors.income : AppColors.outflow,
               onTap: onEdit == null ? null : () => onEdit!(e),
-              onLongPress: () {
-                final id = e.id;
-                if (id != null) _confirmDelete(context, id);
-              },
+              onLongPress: () => _confirmDelete(rootContext, e),
               actionIcon: Icons.delete_outline_rounded,
               actionTooltip: 'Delete',
             ),

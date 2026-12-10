@@ -8,6 +8,7 @@ import '../animated/fade_slide_in.dart';
 import '../empty_state.dart';
 import '../glass_container.dart';
 import '../../utils/format.dart';
+import '../load_error.dart';
 
 class _TripData {
   final SpendEvent event;
@@ -56,7 +57,14 @@ class _TripsSectionState extends State<TripsSection> {
     super.dispose();
   }
 
-  void _reload() => setState(() => _future = _load());
+  /// Also called from Undo toasts, which outlive the page: once it is
+  /// closed there is nothing left to refresh.
+  void _reload() {
+    if (!mounted) return;
+    setState(() {
+      _future = _load();
+    });
+  }
 
   Future<List<_TripData>> _load() async {
     final categories = {
@@ -82,6 +90,13 @@ class _TripsSectionState extends State<TripsSection> {
     return FutureBuilder<List<_TripData>>(
       future: _future,
       builder: (context, snap) {
+        if (snap.hasError) {
+          return LoadError(
+            what: 'your trips',
+            onRetry: _reload,
+            error: snap.error,
+          );
+        }
         if (!snap.hasData) {
           return const Padding(
             padding: EdgeInsets.symmetric(vertical: 40),

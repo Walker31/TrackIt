@@ -92,12 +92,14 @@ class App extends ConsumerWidget {
       darkTheme: AppTheme.darkTheme,
       themeMode: themeMode,
       routerConfig: goRouter,
-      // Honour the system font size, but cap it: past ~1.3x the fixed-height
-      // cards and chart labels start to clip on phone-width screens.
+      // Honour the system font size up to 2x, the largest Android and iOS
+      // offer outside accessibility zoom. Screens switch to stacked layouts
+      // from 1.3x (see isLargeText); test/widgets/large_text_test.dart
+      // checks every main screen fits at 2x on a small phone.
       builder: (context, child) {
         final scaler = MediaQuery.textScalerOf(
           context,
-        ).clamp(minScaleFactor: 0.85, maxScaleFactor: 1.3);
+        ).clamp(minScaleFactor: 0.85, maxScaleFactor: 2.0);
         return MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: scaler),
           child: child!,

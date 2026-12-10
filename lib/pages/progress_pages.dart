@@ -15,6 +15,7 @@ import '../widgets/app_button.dart';
 import '../widgets/app_card.dart';
 import '../widgets/app_snackbar.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/load_error.dart';
 
 /// Keeps page content readable on wide windows.
 Widget _constrained(Widget child) => Align(
@@ -326,6 +327,16 @@ class _WorkoutDetailPageState extends ConsumerState<WorkoutDetailPage> {
     return FutureBuilder<_Detail?>(
       future: _detail,
       builder: (context, snap) {
+        if (snap.hasError) {
+          return LoadErrorPage(
+            title: 'Workout',
+            what: 'this workout',
+            error: snap.error,
+            onRetry: () => setState(() {
+              _detail = _load();
+            }),
+          );
+        }
         final d = snap.data;
         return Scaffold(
           appBar: AppBar(
@@ -349,7 +360,9 @@ class _WorkoutDetailPageState extends ConsumerState<WorkoutDetailPage> {
               ? const Center(child: Text('This workout no longer exists.'))
               : RefreshIndicator(
                   onRefresh: () async {
-                    setState(() => _detail = _load());
+                    setState(() {
+                      _detail = _load();
+                    });
                     await _detail;
                   },
                   child: ListView(
@@ -579,7 +592,7 @@ class RecordsPage extends StatefulWidget {
 }
 
 class _RecordsPageState extends State<RecordsPage> {
-  final _records = ProgressService().allRecords();
+  late Future<List<ExerciseRecords>> _records = ProgressService().allRecords();
   String _query = '';
 
   @override
@@ -589,6 +602,20 @@ class _RecordsPageState extends State<RecordsPage> {
       body: FutureBuilder<List<ExerciseRecords>>(
         future: _records,
         builder: (context, snap) {
+          if (snap.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: LoadError(
+                  what: 'your records',
+                  error: snap.error,
+                  onRetry: () => setState(() {
+                    _records = ProgressService().allRecords();
+                  }),
+                ),
+              ),
+            );
+          }
           if (!snap.hasData) {
             return const Center(
               child: CircularProgressIndicator(strokeWidth: 2),
@@ -742,7 +769,9 @@ class ExerciseProgressPage extends StatefulWidget {
 }
 
 class _ExerciseProgressPageState extends State<ExerciseProgressPage> {
-  late final _sessions = ProgressService().sessionsFor(widget.name);
+  late Future<List<ExerciseSession>> _sessions = ProgressService().sessionsFor(
+    widget.name,
+  );
   _Metric _metric = _Metric.oneRepMax;
 
   double _value(ExerciseSession s) => switch (_metric) {
@@ -758,6 +787,20 @@ class _ExerciseProgressPageState extends State<ExerciseProgressPage> {
       body: FutureBuilder<List<ExerciseSession>>(
         future: _sessions,
         builder: (context, snap) {
+          if (snap.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: LoadError(
+                  what: 'this exercise',
+                  error: snap.error,
+                  onRetry: () => setState(() {
+                    _sessions = ProgressService().sessionsFor(widget.name);
+                  }),
+                ),
+              ),
+            );
+          }
           if (!snap.hasData) {
             return const Center(
               child: CircularProgressIndicator(strokeWidth: 2),

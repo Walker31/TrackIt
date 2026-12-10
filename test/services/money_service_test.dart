@@ -143,4 +143,76 @@ void main() {
       expect(monthlyNeeded(done), isNull);
     });
   });
+
+  test(
+    'deleting a transfer puts both balances back; undo restores it',
+    () async {
+      final s = AccountService();
+      final bank = Account.create('HDFC', AccountKind.bank, 10000);
+      final cash = Account.create('Cash', AccountKind.cash, 0);
+      await s.save(bank);
+      await s.save(cash);
+      await s.transfer(from: bank.id, to: cash.id, amount: 2000, note: 'ATM');
+      Future<Map<String, double>> now() async => {
+        for (final b in await s.balances()) b.account.name: b.balance,
+      };
+
+      final all = await s.allTransfers();
+      expect(all, hasLength(1));
+      final row = Map<String, Object?>.of(all.single);
+
+      await s.deleteTransfer(row['id'] as String);
+      expect(await now(), {'HDFC': 10000, 'Cash': 0});
+      expect(await s.allTransfers(), isEmpty);
+
+      await s.restoreTransfer(row);
+      expect(await now(), {'HDFC': 8000, 'Cash': 2000});
+      expect((await s.allTransfers()).single['note'], 'ATM');
+    },
+  );
+
+  test('a goal deposit can be removed and put back', () async {
+    final g = GoalService();
+    final goal = await g.create('Trip', 10000);
+    await g.contribute(goal.id, 3000);
+    await g.contribute(goal.id, 500);
+    Future<double> saved() async =>
+        (await g.goals()).firstWhere((x) => x.id == goal.id).saved;
+    expect(await saved(), 3500);
+
+    final wrong = (await g.contributions(
+      goal.id,
+    )).firstWhere((c) => c['amount'] == 500);
+    final row = Map<String, Object?>.of(wrong);
+    await g.deleteContribution(row['id'] as String);
+    expect(await saved(), 3000);
+
+    await g.restoreContribution(row);
+    expect(await saved(), 3500);
+  });
+
+  test('balance lookups use indexes, not full scans', () async {
+    Future<String> plan(String sql) async => (await db.rawQuery(
+      'EXPLAIN QUERY PLAN $sql',
+    )).map((r) => r['detail']).join(' | ');
+
+    expect(
+      await plan("SELECT SUM(amount) FROM expenses WHERE account_id = 'a'"),
+      contains('idx_expenses_account_id'),
+    );
+    expect(
+      await plan("SELECT SUM(amount) FROM transfers WHERE from_account = 'a'"),
+      contains('idx_transfers_from'),
+    );
+    expect(
+      await plan("SELECT SUM(amount) FROM transfers WHERE to_account = 'a'"),
+      contains('idx_transfers_to'),
+    );
+    expect(
+      await plan(
+        "SELECT SUM(amount) FROM goal_contributions WHERE goal_id = 'g'",
+      ),
+      contains('idx_goal_contributions_goal'),
+    );
+  });
 }

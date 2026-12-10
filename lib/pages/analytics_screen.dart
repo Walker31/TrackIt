@@ -20,6 +20,8 @@ import '../widgets/page_header.dart';
 import '../widgets/section_header.dart';
 import '../widgets/analytics/monthly_report_card.dart';
 import '../widgets/analytics/range_bar_chart.dart';
+import '../widgets/label_value_row.dart';
+import '../widgets/load_error.dart';
 
 class AnalyticsScreen extends ConsumerStatefulWidget {
   const AnalyticsScreen({super.key});
@@ -67,7 +69,14 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
     );
   }
 
-  void _reload() => setState(() => _data = _load());
+  /// Also called from Undo toasts, which outlive the page: once it is
+  /// closed there is nothing left to refresh.
+  void _reload() {
+    if (!mounted) return;
+    setState(() {
+      _data = _load();
+    });
+  }
 
   void _openDay(StatPoint p) {
     final end = _range.monthly
@@ -117,6 +126,13 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
               child: FutureBuilder<_StatsData>(
                 future: _data,
                 builder: (context, snap) {
+                  if (snap.hasError) {
+                    return LoadError(
+                      what: 'your stats',
+                      onRetry: _reload,
+                      error: snap.error,
+                    );
+                  }
                   final d = snap.data;
                   return ResponsiveColumns(
                     gap: 40,
@@ -334,21 +350,20 @@ class _CategoryBreakdown extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Icon(r.key.iconData, size: 16, color: r.key.colorValue),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(r.key.name, style: AppTextStyles.bodyMd),
+                  LabelValueRow(
+                    leading: Icon(
+                      r.key.iconData,
+                      size: 16,
+                      color: r.key.colorValue,
+                    ),
+                    label: Text(r.key.name, style: AppTextStyles.bodyMd),
+                    value: Text(
+                      '${formatRupees(r.value)} · '
+                      '${(r.value / total * 100).round()}%',
+                      style: AppTextStyles.bodySm.copyWith(
+                        fontWeight: FontWeight.w600,
                       ),
-                      Text(
-                        '${formatRupees(r.value)} · '
-                        '${(r.value / total * 100).round()}%',
-                        style: AppTextStyles.bodySm.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                   const SizedBox(height: 6),
                   ClipRRect(

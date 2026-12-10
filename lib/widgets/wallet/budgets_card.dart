@@ -10,6 +10,7 @@ import '../../theme/app_text_styles.dart';
 import '../confirm_dialog.dart';
 import '../glass_container.dart';
 import '../../utils/format.dart';
+import '../load_error.dart';
 
 class _BudgetRow {
   final Budget budget;
@@ -44,7 +45,11 @@ class _BudgetsCardState extends State<BudgetsCard> {
   }
 
   void _reload() {
-    if (mounted) setState(() => _future = _load());
+    if (mounted) {
+      setState(() {
+        _future = _load();
+      });
+    }
   }
 
   Future<List<_BudgetRow>> _load() async {
@@ -130,6 +135,13 @@ class _BudgetsCardState extends State<BudgetsCard> {
       child: FutureBuilder<List<_BudgetRow>>(
         future: _future,
         builder: (context, snap) {
+          if (snap.hasError) {
+            return LoadError(
+              what: 'your budgets',
+              onRetry: _reload,
+              error: snap.error,
+            );
+          }
           final rows = snap.data ?? const <_BudgetRow>[];
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,

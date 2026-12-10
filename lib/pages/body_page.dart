@@ -10,7 +10,9 @@ import '../theme/app_text_styles.dart';
 import '../utils/format.dart';
 import '../widgets/app_card.dart';
 import '../widgets/app_snackbar.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/load_error.dart';
 
 /// Asks for today's weight; saves it and returns true when logged.
 Future<bool> logWeight(BuildContext context, {double? last}) async {
@@ -67,13 +69,28 @@ class BodyPage extends StatefulWidget {
 class _BodyPageState extends State<BodyPage> {
   late Future<List<WeightEntry>> _entries = BodyService().entries();
 
-  void _reload() => setState(() => _entries = BodyService().entries());
+  /// Also called from Undo toasts, which outlive the page: once it is
+  /// closed there is nothing left to refresh.
+  void _reload() {
+    if (!mounted) return;
+    setState(() {
+      _entries = BodyService().entries();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<List<WeightEntry>>(
       future: _entries,
       builder: (context, snap) {
+        if (snap.hasError) {
+          return LoadErrorPage(
+            title: 'Body weight',
+            what: 'your weight entries',
+            onRetry: _reload,
+            error: snap.error,
+          );
+        }
         final entries = snap.data;
         return Scaffold(
           appBar: AppBar(title: const Text('Body weight')),
@@ -132,6 +149,14 @@ class _BodyPageState extends State<BodyPage> {
                                       Icons.delete_outline,
                                       color: AppColors.expense,
                                     ),
+                                  ),
+                                  confirmDismiss: (_) => confirmDestructive(
+                                    context,
+                                    title: 'Delete this entry?',
+                                    message:
+                                        '${formatWeight(e.weight)} kg on '
+                                        '${DateFormat('d MMM yyyy').format(e.date)} '
+                                        'will be removed.',
                                   ),
                                   onDismissed: (_) async {
                                     await BodyService().delete(e.date);
@@ -331,6 +356,17 @@ class _BodyWeightCardState extends State<BodyWeightCard> {
     return FutureBuilder<List<WeightEntry>>(
       future: _entries,
       builder: (context, snap) {
+        if (snap.hasError) {
+          return AppCard(
+            child: LoadError(
+              what: 'your weight',
+              error: snap.error,
+              onRetry: () => setState(() {
+                _entries = BodyService().entries();
+              }),
+            ),
+          );
+        }
         final entries = snap.data ?? const <WeightEntry>[];
         final change = weightChange(entries);
         final last = entries.lastOrNull;
@@ -343,7 +379,9 @@ class _BodyWeightCardState extends State<BodyWeightCard> {
             onTap: () async {
               await context.push('/body');
               if (mounted) {
-                setState(() => _entries = BodyService().entries());
+                setState(() {
+                  _entries = BodyService().entries();
+                });
               }
             },
             child: Padding(
@@ -387,7 +425,9 @@ class _BodyWeightCardState extends State<BodyWeightCard> {
                       onPressed: () async {
                         if (await logWeight(context, last: last?.weight) &&
                             mounted) {
-                          setState(() => _entries = BodyService().entries());
+                          setState(() {
+                            _entries = BodyService().entries();
+                          });
                         }
                       },
                       child: const Text('Log'),

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'app_mode_service.dart';
+import 'backup_reminder.dart';
 import 'database_service.dart';
 import 'sync_outbox.dart';
 
@@ -53,6 +54,8 @@ class BackupService {
     return k == 'app_mode' ||
         k == 'server_url' ||
         k == AppModeService.accountKey ||
+        k == BackupReminder.lastBackupKey ||
+        k == BackupReminder.snoozedUntilKey ||
         k.startsWith('last_sync_') ||
         k.startsWith('sync_');
   }
@@ -155,12 +158,19 @@ class BackupService {
       // were refilled would cascade-delete the restored child rows.
       for (final table in tables) {
         if (table == 'settings') {
-          // This install keeps its mode, server and account; sync cursors
-          // go, so the next sync does a full pull against the restored data.
+          // This install keeps its mode, server, account and when this
+          // phone last saved a backup; sync cursors go, so the next sync
+          // does a full pull against the restored data.
           await txn.delete(
             'settings',
-            where: 'key NOT IN (?, ?, ?)',
-            whereArgs: ['app_mode', 'server_url', AppModeService.accountKey],
+            where: 'key NOT IN (?, ?, ?, ?, ?)',
+            whereArgs: [
+              'app_mode',
+              'server_url',
+              AppModeService.accountKey,
+              BackupReminder.lastBackupKey,
+              BackupReminder.snoozedUntilKey,
+            ],
           );
         } else {
           await txn.delete(table);

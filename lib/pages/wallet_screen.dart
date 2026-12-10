@@ -16,7 +16,6 @@ import '../providers/expense_provider.dart';
 import '../models/expenses.dart';
 import '../widgets/wallet/financial_analysis_card.dart';
 import '../widgets/wallet/transaction_list.dart';
-import '../widgets/wallet/add_expense_sheet.dart';
 import '../widgets/wallet/expense_flows.dart';
 import '../widgets/wallet/events_section.dart';
 import '../widgets/wallet/trips_section.dart';
@@ -273,23 +272,8 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
     _WalletTab.trips => _createTrip(),
   };
 
-  void _showEditExpenseSheet(Expense expense) {
-    final provider = ref.read(expenseProviderProvider);
-    showAppSheet(
-      context: context,
-      builder: (_) => AddExpenseSheet(
-        initial: expense,
-        onAdd: (updated) async {
-          await provider.updateExpense(updated);
-          if (!mounted) return;
-          AppSnackbar.success(
-            context,
-            '${updated.isIncome ? 'Income' : 'Expense'} updated.',
-          );
-        },
-      ),
-    );
-  }
+  void _showEditExpenseSheet(Expense expense) =>
+      openEditExpense(context, ref.read(expenseProviderProvider), expense);
 
   void _showCreateGroupSheet(BuildContext context) {
     final provider = ref.read(groupProviderProvider);

@@ -11,10 +11,12 @@ import '../theme/app_text_styles.dart';
 import '../utils/format.dart';
 import '../widgets/app_card.dart';
 import '../widgets/app_snackbar.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../services/money_service.dart';
 import '../widgets/app_sheet.dart';
 import '../widgets/wallet/recurring_rule_sheet.dart';
+import '../widgets/load_error.dart';
 
 /// Repeating transactions: what's coming up, pause, change or stop.
 class RecurringPage extends ConsumerStatefulWidget {
@@ -35,7 +37,14 @@ class _RecurringPageState extends ConsumerState<RecurringPage> {
     return (rules, {for (final a in accounts) a.id: a});
   }
 
-  void _reload() => setState(() => _rules = _fetch());
+  /// Also called from Undo toasts, which outlive the page: once it is
+  /// closed there is nothing left to refresh.
+  void _reload() {
+    if (!mounted) return;
+    setState(() {
+      _rules = _fetch();
+    });
+  }
 
   /// Opens the form for a new rule ([rule] null) or to change one.
   Future<void> _edit([RecurringRule? rule]) async {
@@ -76,6 +85,15 @@ class _RecurringPageState extends ConsumerState<RecurringPage> {
   }
 
   Future<void> _delete(RecurringRule rule) async {
+    final confirmed = await confirmDestructive(
+      context,
+      title: 'Stop this repeating entry?',
+      message:
+          'No new entries will be added. Ones already added are kept. '
+          'To skip it for a while instead, pause it.',
+      action: 'Delete',
+    );
+    if (!confirmed || !mounted) return;
     await RecurringService().delete(rule.id);
     _reload();
     if (!mounted) return;
@@ -103,6 +121,18 @@ class _RecurringPageState extends ConsumerState<RecurringPage> {
       body: FutureBuilder<(List<RecurringRule>, Map<String, Account>)>(
         future: _rules,
         builder: (context, snap) {
+          if (snap.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: LoadError(
+                  what: 'your repeating entries',
+                  onRetry: _reload,
+                  error: snap.error,
+                ),
+              ),
+            );
+          }
           if (!snap.hasData) {
             return const Center(
               child: CircularProgressIndicator(strokeWidth: 2),
@@ -301,6 +331,17 @@ class _UpcomingRecurringCardState extends State<UpcomingRecurringCard> {
     return FutureBuilder<List<RecurringRule>>(
       future: _rules,
       builder: (context, snap) {
+        if (snap.hasError) {
+          return AppCard(
+            child: LoadError(
+              what: 'upcoming entries',
+              error: snap.error,
+              onRetry: () => setState(() {
+                _rules = RecurringService().all();
+              }),
+            ),
+          );
+        }
         final rules = (snap.data ?? const []).where((r) => r.active).toList();
         return AppCard(
           padding: EdgeInsets.zero,

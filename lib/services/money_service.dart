@@ -237,9 +237,25 @@ class AccountService {
     );
   }
 
+  /// Every transfer, newest first.
+  Future<List<Map<String, Object?>>> allTransfers() async {
+    final db = await _db.getDatabase();
+    return db.query('transfers', orderBy: 'date DESC, created_at DESC');
+  }
+
   Future<void> deleteTransfer(String id) async {
     final db = await _db.getDatabase();
     await db.delete('transfers', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Puts back a transfer row removed by [deleteTransfer] (undo).
+  Future<void> restoreTransfer(Map<String, Object?> row) async {
+    final db = await _db.getDatabase();
+    await db.insert(
+      'transfers',
+      row,
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 
   /// The account most recently used for a transaction, to pre-select.
@@ -325,5 +341,15 @@ class GoalService {
   Future<void> deleteContribution(String id) async {
     final db = await _db.getDatabase();
     await db.delete('goal_contributions', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Puts back a row removed by [deleteContribution] (undo).
+  Future<void> restoreContribution(Map<String, Object?> row) async {
+    final db = await _db.getDatabase();
+    await db.insert(
+      'goal_contributions',
+      row,
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 }

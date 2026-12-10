@@ -9,6 +9,7 @@ import '../../models/expenses.dart';
 import '../../utils/format.dart';
 import '../../providers/expense_provider.dart';
 import '../animated/fade_slide_in.dart';
+import '../label_value_row.dart';
 
 class RecentExpensesSection extends StatelessWidget {
   final ExpenseProvider provider;
@@ -122,51 +123,47 @@ class RecentExpensesSection extends StatelessWidget {
             index: i,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 10),
-              child: Row(
-                children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: categories[i].colorValue.withValues(alpha: 0.1),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      categories[i].iconData,
-                      color: categories[i].colorValue,
-                      size: 18,
-                    ),
+              child: LabelValueRow(
+                leadingGap: 14,
+                leading: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: categories[i].colorValue.withValues(alpha: 0.1),
+                    shape: BoxShape.circle,
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          recent[i].description ?? categories[i].name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.bodyMd.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          categories[i].name,
-                          style: AppTextStyles.bodySm.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
+                  child: Icon(
+                    categories[i].iconData,
+                    color: categories[i].colorValue,
+                    size: 18,
                   ),
-                  Text(
-                    "${recent[i].isIncome ? '+' : '-'}"
-                    "${formatRupees(recent[i].amount)}",
-                    style: AppTextStyles.bodyMd.copyWith(
-                      fontWeight: FontWeight.w600,
+                ),
+                label: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      recent[i].description ?? categories[i].name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.bodyMd.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
+                    Text(
+                      categories[i].name,
+                      style: AppTextStyles.bodySm.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+                value: Text(
+                  "${recent[i].isIncome ? '+' : '-'}"
+                  "${formatRupees(recent[i].amount)}",
+                  style: AppTextStyles.bodyMd.copyWith(
+                    fontWeight: FontWeight.w600,
                   ),
-                ],
+                ),
               ),
             ),
           ),

@@ -12,6 +12,7 @@ import 'package:intl/intl.dart';
 import '../providers/app_providers.dart';
 import '../providers/auth_provider.dart';
 import '../services/app_mode_service.dart';
+import '../services/backup_reminder.dart';
 import '../services/backup_service.dart';
 import '../services/export_service.dart';
 import '../services/reminder_service.dart';
@@ -28,8 +29,10 @@ import '../widgets/animated/fade_slide_in.dart';
 import '../widgets/app_button.dart';
 import '../widgets/app_card.dart';
 import '../widgets/app_snackbar.dart';
+import '../widgets/backup_flow.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/glass_container.dart';
+import '../widgets/label_value_row.dart';
 
 /// Settings as grouped rows: account, appearance, budget, data & sync,
 /// backup.
@@ -44,6 +47,9 @@ class SettingsPage extends ConsumerStatefulWidget {
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _syncing = false;
   bool _busyBackup = false;
+
+  /// When the last backup file was saved, for the Backup tile.
+  late Future<DateTime?> _lastBackup = BackupReminder().lastBackup();
   bool? _reminderOn;
   String? _upiId;
   int _billHour = 19;
@@ -187,7 +193,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     super.initState();
     _loadReminder();
     _syncSub = SyncService().onSyncComplete.listen((_) {
-      if (mounted) setState(() => _status = _loadStatus());
+      if (mounted) {
+        setState(() {
+          _status = _loadStatus();
+        });
+      }
     });
   }
 
@@ -381,11 +391,22 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ),
       ]),
       _section('Backup', [
-        _SettingsTile(
-          icon: Icons.download_rounded,
-          title: 'Download backup',
-          subtitle: 'Save all your data to a file',
-          onTap: _busyBackup ? null : _exportBackup,
+        FutureBuilder<DateTime?>(
+          future: _lastBackup,
+          builder: (context, snap) {
+            final last = snap.data;
+            return _SettingsTile(
+              icon: Icons.download_rounded,
+              title: 'Download backup',
+              subtitle: snap.connectionState != ConnectionState.done
+                  ? 'Save all your data to a file'
+                  : last == null
+                  ? 'Save all your data to a file · never backed up'
+                  : 'Save all your data to a file · last backup '
+                        '${backupAge(last)}',
+              onTap: _busyBackup ? null : _exportBackup,
+            );
+          },
         ),
         _SettingsTile(
           icon: Icons.restore_rounded,
@@ -638,24 +659,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Future<void> _exportBackup() async {
     setState(() => _busyBackup = true);
-    try {
-      final json = await BackupService().exportJson(account: _account);
-      final date = DateFormat('yyyy-MM-dd').format(DateTime.now());
-      final name = 'trackit-backup-$date.json';
-      final saved = await FilePicker.saveFile(
-        fileName: name,
-        bytes: utf8.encode(json),
-        mimeType: 'application/json',
-        dialogTitle: 'Save backup',
-      );
-      if (saved != null && mounted) {
-        AppSnackbar.success(context, 'Backup saved as $name.');
-      }
-    } catch (e) {
-      if (mounted) AppSnackbar.error(context, "Couldn't save the backup: $e");
-    } finally {
-      if (mounted) setState(() => _busyBackup = false);
-    }
+    await saveBackupFile(context, account: _account);
+    if (!mounted) return;
+    setState(() {
+      _busyBackup = false;
+      _lastBackup = BackupReminder().lastBackup();
+    });
   }
 
   Future<void> _exportCsv({required bool transactions}) async {
@@ -731,7 +740,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       ref.invalidate(groupProviderProvider);
       unawaited(SyncService().performSync(forcePull: true));
       if (mounted) {
-        setState(() => _status = _loadStatus());
+        setState(() {
+          _status = _loadStatus();
+        });
         AppSnackbar.success(context, 'Restored $contents.');
       }
     } on BackupException catch (e) {
@@ -886,6 +897,16 @@ class _SettingsTile extends StatelessWidget {
         : accent
         ? AppColors.primary
         : null;
+    final text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: titleStyle.copyWith(color: color)),
+        if (subtitle != null) ...[
+          const SizedBox(height: 2),
+          Text(subtitle!, style: subtitleStyle),
+        ],
+      ],
+    );
 
     return InkWell(
       onTap: onTap,
@@ -896,18 +917,13 @@ class _SettingsTile extends StatelessWidget {
             _TileIcon(icon: icon, color: color ?? iconColor),
             const SizedBox(width: 14),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: titleStyle.copyWith(color: color)),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 2),
-                    Text(subtitle!, style: subtitleStyle),
-                  ],
-                ],
-              ),
+              // A value that leaves the title too little room (a large
+              // font, a narrow phone) goes underneath. Switches stay beside.
+              child: trailing == null || trailing is Switch
+                  ? text
+                  : FitOrStack(start: text, end: trailing!),
             ),
-            if (trailing != null) ...[const SizedBox(width: 12), trailing!],
+            if (trailing is Switch) ...[const SizedBox(width: 12), trailing!],
             if (showChevron && onTap != null) ...[
               const SizedBox(width: 4),
               Icon(Icons.chevron_right_rounded, color: AppColors.textTertiary),

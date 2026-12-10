@@ -12,6 +12,7 @@ import '../widgets/dashboard/quick_add_card.dart';
 import '../widgets/wallet/expense_flows.dart';
 import 'body_page.dart' show BodyWeightCard;
 import 'money_pages.dart' show GoalsCard;
+import '../widgets/backup_flow.dart' show BackupReminderCard;
 import '../widgets/onboarding.dart' show OnboardingGate;
 
 class HomeScreen extends ConsumerWidget {
@@ -55,6 +56,8 @@ class HomeScreen extends ConsumerWidget {
                 ],
               ),
             ),
+            // Only shown when a backup is due (local-only mode).
+            const BackupReminderCard(),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
               child: ResponsiveColumns(

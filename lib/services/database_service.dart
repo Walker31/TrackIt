@@ -305,6 +305,16 @@ class DatabaseService {
     // The recurring rule that added a transaction, and a rule's account.
     await _ensureColumn(db, 'expenses', 'recurring_id', 'TEXT');
     await _ensureColumn(db, 'recurring_rules', 'account_id', 'TEXT');
+    // Account balances sum each account's transactions and transfers;
+    // without these every balance scans the whole table.
+    for (final (name, table, column) in [
+      ('idx_expenses_account_id', 'expenses', 'account_id'),
+      ('idx_transfers_from', 'transfers', 'from_account'),
+      ('idx_transfers_to', 'transfers', 'to_account'),
+      ('idx_goal_contributions_goal', 'goal_contributions', 'goal_id'),
+    ]) {
+      await db.execute('CREATE INDEX IF NOT EXISTS $name ON $table($column)');
+    }
   }
 
   Future<void> _migrateToV5(DatabaseExecutor db) async {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../app_snackbar.dart';
+import '../confirm_dialog.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text_styles.dart';
 import '../section_header.dart';
@@ -96,9 +97,15 @@ class RoutineSelector extends StatelessWidget {
     );
   }
 
-  /// Deletes straight away with an undo, instead of asking first.
+  /// Asks first, then deletes with an undo.
   Future<void> _confirmDelete(BuildContext context, Routine routine) async {
     if (routine.id == null) return;
+    final confirmed = await confirmDestructive(
+      context,
+      title: 'Delete "${routine.name}"?',
+      message: 'The routine will be removed. Past workouts are kept.',
+    );
+    if (!confirmed || !context.mounted) return;
     await provider.deleteRoutine(routine.id!);
     if (!context.mounted) return;
     AppSnackbar.info(

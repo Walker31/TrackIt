@@ -4,6 +4,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
 import '../theme/responsive.dart';
 import 'sync_status.dart';
+import 'label_value_row.dart';
 
 /// Plain, non-collapsing page title used at the top of each main tab, with
 /// the settings shortcut every tab shares.
@@ -25,7 +26,30 @@ class PageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
+    // With a large font the page's own actions (a range picker, an add
+    // button) move to a line under the title, scrolling sideways if needed.
+    // From 1.15x a phone-width header has no room left for them beside the
+    // sync and settings icons (test/widgets/large_text_test.dart).
+    final actionsBelow =
+        actions.isNotEmpty && MediaQuery.textScalerOf(context).scale(20) >= 23;
+    final titleBlock = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (overline != null) ...[
+          Text(
+            overline!,
+            style: AppTextStyles.bodyMd.copyWith(
+              color: AppColors.textSecondary,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 2),
+        ],
+        Text(title, style: AppTextStyles.h1),
+      ],
+    );
+    final header = SafeArea(
       bottom: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 12, 8, 0),
@@ -33,25 +57,19 @@ class PageHeader extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (overline != null) ...[
-                    Text(
-                      overline!,
-                      style: AppTextStyles.bodyMd.copyWith(
-                        color: AppColors.textSecondary,
-                        fontWeight: FontWeight.w500,
+              // Actions sit beside the title when they leave it room, and
+              // under it otherwise.
+              child: actions.isEmpty || actionsBelow
+                  ? titleBlock
+                  : FitOrStack(
+                      start: titleBlock,
+                      end: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: actions,
                       ),
+                      gap: 8,
                     ),
-                    const SizedBox(height: 2),
-                  ],
-                  Text(title, style: AppTextStyles.h1),
-                ],
-              ),
             ),
-            ...actions,
             // Wider windows have both in the side rail.
             if (WindowSize.of(context).usesBottomNav) ...[
               const SyncStatusIndicator(),
@@ -67,6 +85,18 @@ class PageHeader extends StatelessWidget {
           ],
         ),
       ),
+    );
+    if (!actionsBelow) return header;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        header,
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+          child: Row(children: actions),
+        ),
+      ],
     );
   }
 }

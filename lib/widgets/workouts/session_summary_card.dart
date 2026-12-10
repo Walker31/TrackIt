@@ -56,8 +56,11 @@ class SessionSummaryCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          // Wraps onto two lines when a large font leaves no room for both.
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 12,
+            runSpacing: 2,
             children: [
               Text(
                 "${workout.getTotalSessionVolume().toStringAsFixed(0)} kg volume",

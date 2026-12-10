@@ -120,11 +120,12 @@ class _QuickAddCardState extends State<QuickAddCard> {
         children: [
           Row(
             children: [
-              Text('Quick add', style: AppTextStyles.h3),
-              const Spacer(),
-              TextButton(
-                onPressed: () => openAddExpense(context, widget.provider),
-                child: const Text('More options'),
+              Expanded(child: Text('Quick add', style: AppTextStyles.h3)),
+              Flexible(
+                child: TextButton(
+                  onPressed: () => openAddExpense(context, widget.provider),
+                  child: const Text('More options', textAlign: TextAlign.end),
+                ),
               ),
             ],
           ),

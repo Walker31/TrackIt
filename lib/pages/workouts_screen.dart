@@ -19,6 +19,7 @@ import '../widgets/workouts/active_exercise_tracker.dart';
 import '../widgets/workouts/rest_timer_overlay.dart';
 import '../widgets/app_button.dart';
 import '../widgets/app_snackbar.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/glass_container.dart';
 import '../utils/format.dart';
 
@@ -292,6 +293,17 @@ class _WorkoutsScreenState extends ConsumerState<WorkoutsScreen> {
       case 'add':
         await provider.addSetTo(exercise);
       case 'remove':
+        final sets = exercise.sets.length;
+        final confirmed = await confirmDestructive(
+          context,
+          title: 'Remove ${exercise.name}?',
+          message: sets == 0
+              ? "It will be taken out of today's workout."
+              : "It and its $sets ${sets == 1 ? 'set' : 'sets'} will be "
+                    "taken out of today's workout.",
+          action: 'Remove',
+        );
+        if (!confirmed || !mounted) return;
         await provider.deleteExercise(exercise.id!);
         if (!mounted) return;
         setState(() => _selectedExerciseIndex = 0);
@@ -388,7 +400,7 @@ class _SetList extends StatelessWidget {
                 onAction: () => provider.addSet(
                   SetData(
                     exerciseId: exercise.id!,
-                    setNumber: exercise.sets.length,
+                    setNumber: set.setNumber,
                     weight: set.weight,
                     reps: set.reps,
                     isCompleted: set.isCompleted,

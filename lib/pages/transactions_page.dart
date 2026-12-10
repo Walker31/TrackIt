@@ -13,10 +13,9 @@ import '../utils/transaction_filter.dart';
 import '../services/money_service.dart';
 import '../widgets/app_card.dart';
 import '../widgets/app_sheet.dart';
-import '../widgets/app_snackbar.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/glass_container.dart';
-import '../widgets/wallet/add_expense_sheet.dart';
+import '../widgets/wallet/expense_flows.dart';
 import '../widgets/wallet/transaction_list.dart';
 
 /// Search every transaction by text, type, category, payment method, date
@@ -69,23 +68,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     if (result != null) setState(() => _filter = result);
   }
 
-  void _edit(Expense expense) {
-    final provider = ref.read(expenseProviderProvider);
-    showAppSheet(
-      context: context,
-      builder: (_) => AddExpenseSheet(
-        initial: expense,
-        onAdd: (updated) async {
-          await provider.updateExpense(updated);
-          if (!mounted) return;
-          AppSnackbar.success(
-            context,
-            '${updated.isIncome ? 'Income' : 'Expense'} updated.',
-          );
-        },
-      ),
-    );
-  }
+  void _edit(Expense expense) =>
+      openEditExpense(context, ref.read(expenseProviderProvider), expense);
 
   @override
   Widget build(BuildContext context) {

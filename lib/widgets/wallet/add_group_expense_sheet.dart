@@ -156,16 +156,19 @@ class _AddGroupExpenseSheetState extends State<AddGroupExpenseSheet> {
       return;
     }
     final file = await _cloudinary.pickReceiptImage();
-    if (file == null) return;
+    // The sheet may have been closed while the picker was open.
+    if (file == null || !mounted) return;
 
     setState(() => _isUploadingReceipt = true);
     try {
       final url = await _cloudinary.uploadReceipt(file);
+      if (!mounted) return;
       setState(() {
         _receiptUrl = url;
         _isUploadingReceipt = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _isUploadingReceipt = false;
         _error = 'Failed to upload receipt.';
@@ -315,8 +318,12 @@ class _AddGroupExpenseSheetState extends State<AddGroupExpenseSheet> {
                       Text('Category', style: AppTextStyles.fieldLabel),
                       const SizedBox(height: 10),
                       _categoryRow(),
-                      const SizedBox(height: 20),
-                      _receiptRow(),
+                      // Hidden until receipt uploads are set up, unless this
+                      // expense already has one (added on another device).
+                      if (_cloudinary.isConfigured || _receiptUrl != null) ...[
+                        const SizedBox(height: 20),
+                        _receiptRow(),
+                      ],
                     ],
                   ),
                 ),
@@ -482,7 +489,9 @@ class _AddGroupExpenseSheetState extends State<AddGroupExpenseSheet> {
   Widget _receiptRow() {
     final attached = _receiptUrl != null;
     return InkWell(
-      onTap: _isUploadingReceipt ? null : _pickReceipt,
+      onTap: _isUploadingReceipt || !_cloudinary.isConfigured
+          ? null
+          : _pickReceipt,
       borderRadius: BorderRadius.circular(10),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),

@@ -6,6 +6,8 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_text_styles.dart';
 import '../../utils/format.dart';
 import '../app_card.dart';
+import '../label_value_row.dart';
+import '../load_error.dart';
 
 /// Stats tab's month summary: income vs spending, what's left, the change
 /// from last month and the biggest categories. Arrows step through months.
@@ -50,7 +52,11 @@ class _MonthlyReportCardState extends State<MonthlyReportCard> {
   }
 
   void _reload() {
-    if (mounted) setState(() => _report = _service.monthly(_month));
+    if (mounted) {
+      setState(() {
+        _report = _service.monthly(_month);
+      });
+    }
   }
 
   bool get _isCurrent {
@@ -95,6 +101,13 @@ class _MonthlyReportCardState extends State<MonthlyReportCard> {
           FutureBuilder<MonthlyReport>(
             future: _report,
             builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return LoadError(
+                  what: 'this month\'s report',
+                  onRetry: _reload,
+                  error: snapshot.error,
+                );
+              }
               final report = snapshot.data;
               return AnimatedSwitcher(
                 duration: const Duration(milliseconds: 250),
@@ -249,25 +262,21 @@ class _MonthlyReportCardState extends State<MonthlyReportCard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        c.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.bodyMd.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                LabelValueRow(
+                  label: Text(
+                    c.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.bodyMd.copyWith(
+                      fontWeight: FontWeight.w600,
                     ),
-                    Text(
-                      '${formatRupees(c.amount)} · ${(share * 100).round()}%',
-                      style: AppTextStyles.bodySm.copyWith(
-                        color: AppColors.textSecondary,
-                      ),
+                  ),
+                  value: Text(
+                    '${formatRupees(c.amount)} · ${(share * 100).round()}%',
+                    style: AppTextStyles.bodySm.copyWith(
+                      color: AppColors.textSecondary,
                     ),
-                  ],
+                  ),
                 ),
                 const SizedBox(height: 6),
                 ClipRRect(
