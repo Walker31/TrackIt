@@ -295,6 +295,22 @@ class ProgressService {
     return Workout.fromMap(maps.first).copyWith(exercises: exercises);
   }
 
+  /// Days from [since] on with a workout added, as local midnights. Like
+  /// [history], a workout counts once it has an exercise.
+  Future<Set<DateTime>> workoutDays({required DateTime since}) async {
+    final db = await _db.getDatabase();
+    final rows = await db.rawQuery(
+      '''
+      SELECT DISTINCT substr(w.timestamp, 1, 10) AS day
+      FROM workouts w
+      JOIN exercises e ON e.workout_id = w.id
+      WHERE w.timestamp >= ?
+      ''',
+      [since.toIso8601String()],
+    );
+    return {for (final r in rows) DateTime.parse(r['day'] as String)};
+  }
+
   /// Days in a row (ending today or yesterday) with a completed set.
   Future<int> streak({DateTime? now}) async {
     final db = await _db.getDatabase();

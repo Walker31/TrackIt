@@ -209,6 +209,23 @@ void main() {
     );
   });
 
+  test('workout days are those with an exercise added, done or not', () async {
+    await log(DateTime(2026, 11, 1, 7), 'Squat', [(60, 8, true)]);
+    await log(DateTime(2026, 11, 1, 23, 30), 'Row', [(40, 8, true)]);
+    await log(DateTime(2026, 11, 2), 'Squat', [(60, 8, false)]);
+    await log(DateTime(2026, 10, 1), 'Squat', [(60, 8, true)]);
+    // An empty session, as older builds created on every start.
+    await db.insert('workouts', {
+      'type': 'push',
+      'timestamp': DateTime(2026, 11, 3).toIso8601String(),
+      'is_synced': 0,
+    });
+    expect(await ProgressService().workoutDays(since: DateTime(2026, 11, 1)), {
+      DateTime(2026, 11, 1),
+      DateTime(2026, 11, 2),
+    });
+  });
+
   group('exercise library', () {
     test('prefix matches rank first and own exercises come first', () {
       final results = searchExercises('bench');

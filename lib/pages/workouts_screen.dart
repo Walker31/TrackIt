@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../widgets/app_sheet.dart';
@@ -17,6 +18,7 @@ import '../widgets/workouts/routine_selector.dart';
 import '../widgets/workouts/exercise_grid.dart';
 import '../widgets/workouts/active_exercise_tracker.dart';
 import '../widgets/workouts/rest_timer_overlay.dart';
+import '../widgets/workouts/workout_heatmap.dart';
 import '../widgets/app_button.dart';
 import '../widgets/app_snackbar.dart';
 import '../widgets/confirm_dialog.dart';
@@ -35,6 +37,11 @@ class _WorkoutsScreenState extends ConsumerState<WorkoutsScreen> {
   double _weight = 20;
   int _reps = 8;
   int _streak = 0;
+  Set<DateTime> _workoutDays = const {};
+
+  /// The session the streak and heatmap were last loaded for. Every reload
+  /// makes a new one; rest timer ticks don't, so they skip the queries.
+  Workout? _activityLoadedFor;
 
   /// The exercise whose numbers are loaded into the pickers, so they're
   /// seeded once per exercise rather than reset on every rebuild.
@@ -43,12 +50,21 @@ class _WorkoutsScreenState extends ConsumerState<WorkoutsScreen> {
   @override
   void initState() {
     super.initState();
-    _loadStreak();
+    _loadActivity();
   }
 
-  Future<void> _loadStreak() async {
-    final s = await ProgressService().streak();
-    if (mounted && s != _streak) setState(() => _streak = s);
+  Future<void> _loadActivity() async {
+    final service = ProgressService();
+    final streak = await service.streak();
+    final workoutDays = await service.workoutDays(
+      since: heatmapStart(DateTime.now()),
+    );
+    if (!mounted) return;
+    if (streak == _streak && setEquals(workoutDays, _workoutDays)) return;
+    setState(() {
+      _streak = streak;
+      _workoutDays = workoutDays;
+    });
   }
 
   @override
@@ -56,7 +72,16 @@ class _WorkoutsScreenState extends ConsumerState<WorkoutsScreen> {
     final wide = !WindowSize.of(context).usesBottomNav;
     final provider = ref.watch(workoutProviderProvider);
     final workout = provider.todayWorkout;
-    ref.listen(workoutProviderProvider, (_, _) => _loadStreak());
+    ref.listen(workoutProviderProvider, (_, next) {
+      if (identical(next.todayWorkout, _activityLoadedFor)) return;
+      _activityLoadedFor = next.todayWorkout;
+      _loadActivity();
+    });
+    final twoColumns = WindowSize.of(context) == WindowSize.expanded;
+    final heatmap = FadeSlideIn(
+      index: 2,
+      child: WorkoutHeatmap(days: _workoutDays),
+    );
 
     if (workout == null) {
       return const Scaffold(
@@ -144,6 +169,7 @@ class _WorkoutsScreenState extends ConsumerState<WorkoutsScreen> {
                               _showCreateRoutineSheet(context),
                         ),
                       ),
+                      if (twoColumns) ...[const SizedBox(height: 28), heatmap],
                     ],
                     right: [
                       const FadeSlideIn(
@@ -188,6 +214,9 @@ class _WorkoutsScreenState extends ConsumerState<WorkoutsScreen> {
                           provider: provider,
                         ),
                       ],
+                      // Below the logging controls when stacked, so it
+                      // doesn't push them down the screen.
+                      if (!twoColumns) ...[const SizedBox(height: 28), heatmap],
                     ],
                   ),
                 ),
