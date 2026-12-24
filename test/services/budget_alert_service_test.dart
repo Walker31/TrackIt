@@ -83,6 +83,15 @@ void main() {
     expect(await check(), ['Over your Food & Dining budget']);
   });
 
+  test('crossing two lines at once sends one notification', () async {
+    await CatalogService().setBudget(food.id, now, 2000);
+    await spend(8500, category: food);
+    expect(await check(), hasLength(2));
+    expect(sent.single.title, '2 budgets need a look');
+    expect(sent.single.body, contains('85% of your monthly budget used'));
+    expect(sent.single.body, contains('Over your Food & Dining budget'));
+  });
+
   test('a new month starts fresh', () async {
     await spend(9000);
     expect(await check(), hasLength(1));

@@ -42,6 +42,7 @@ class BudgetAlertService {
 
   static const warnAt = 0.8;
   static const _overallId = 100;
+  static const _combinedId = 101;
 
   static void _showNotification(BudgetAlert a) => NotificationService()
       .showNotification(id: a.notificationId, title: a.title, body: a.body);
@@ -96,7 +97,17 @@ class BudgetAlertService {
         ),
       );
     }
-    alerts.forEach(_notify);
+    // One expense can cross several lines; send that as one notification.
+    if (alerts.length == 1) _notify(alerts.single);
+    if (alerts.length > 1) {
+      _notify(
+        BudgetAlert(
+          _combinedId,
+          '${alerts.length} budgets need a look',
+          '${alerts.map((a) => a.title).join('. ')}.',
+        ),
+      );
+    }
     return alerts;
   }
 

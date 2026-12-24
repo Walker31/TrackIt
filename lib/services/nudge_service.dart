@@ -6,9 +6,10 @@ import '../utils/format.dart';
 import 'catalog_service.dart';
 import 'database_service.dart';
 import 'expense_service.dart';
-import 'notification_service.dart';
 import 'nudge_lines.dart';
 import 'prefs_service.dart';
+import 'reminder_plan.dart';
+import 'reminder_service.dart';
 
 /// One planned nudge.
 typedef PlannedNudge = ({DateTime at, NudgeLine line});
@@ -40,7 +41,7 @@ bool nudgeOnQuietDay(int quietDays) {
 /// plan. Each day's choice comes from [salt] and the date, so planning again
 /// the same day gives the same time and line. Times already past, and today
 /// when [skipToday], are left out; so are Saturdays and Sundays when
-/// [weekdaysOnly].
+/// [weekdaysOnly], and times too close to another reminder in [avoid].
 ///
 /// [lastActive] is the last day the user added something or tapped a nudge;
 /// days after it thin out (see [nudgeOnQuietDay]). The first nudge uses one
@@ -54,6 +55,7 @@ List<PlannedNudge> planNudges({
   bool skipToday = false,
   bool weekdaysOnly = false,
   DateTime? lastActive,
+  List<DateTime> avoid = const [],
   List<NudgeLine> personal = const [],
   List<NudgeLine> lines = nudgeLines,
 }) {
@@ -97,6 +99,7 @@ List<PlannedNudge> planNudges({
     if (!at.isAfter(now)) continue;
     if (i == 0 && skipToday) continue;
     if (weekdaysOnly && weekend) continue;
+    if (tooClose(at, avoid)) continue;
     if (active != null) {
       // Calendar days, so a clock change doesn't shift the count.
       final quiet =
@@ -205,7 +208,7 @@ class NudgeService {
     await _prefs.setBool(enabledKey, on);
     // Switching back on starts the quiet-day count afresh.
     if (on) await _prefs.set(_sinceKey, _date(DateTime.now()));
-    await reschedule();
+    await ReminderService().reschedule();
   }
 
   Future<NudgeSettings> settings() async {
@@ -229,12 +232,12 @@ class NudgeService {
     }
     await _prefs.set(startKey, '$startMinute');
     await _prefs.set(endKey, '$endMinute');
-    await reschedule();
+    await ReminderService().reschedule();
   }
 
   Future<void> setWeekdaysOnly(bool on) async {
     await _prefs.setBool(weekdaysKey, on);
-    await reschedule();
+    await ReminderService().reschedule();
   }
 
   /// A nudge was tapped: the user is listening, so nudge daily again.
@@ -340,60 +343,62 @@ class NudgeService {
     }
   }
 
-  Future<void> reschedule({DateTime? now}) async {
-    final notifications = NotificationService();
-    try {
-      for (var i = 0; i < _days; i++) {
-        await notifications.cancel(_base + i);
+  /// Notification ids nudges use.
+  static Iterable<int> get ids => Iterable.generate(_days, (i) => _base + i);
+
+  /// The nudges to send from [now] on, keeping clear of the [avoid] times.
+  Future<List<PlannedReminder>> plan({
+    required DateTime now,
+    List<DateTime> avoid = const [],
+  }) async {
+    if (!await enabled()) return const [];
+    final (salt, skipToday, active, s) = await (
+      _salt(),
+      spentToday(now),
+      lastActive(now),
+      settings(),
+    ).wait;
+    List<PlannedNudge> pick({List<NudgeLine> personal = const []}) =>
+        planNudges(
+          now: now,
+          salt: salt,
+          days: _days,
+          startMinute: s.startMinute,
+          endMinute: s.endMinute,
+          skipToday: skipToday,
+          weekdaysOnly: s.weekdaysOnly,
+          lastActive: active,
+          avoid: avoid,
+          personal: personal,
+        );
+    var nudges = pick();
+    // The first nudge can quote the user's own numbers; they are fresh
+    // because planning runs again whenever something is added.
+    if (nudges.isNotEmpty) {
+      final numbers = await numbersFor(nudges.first.at);
+      if (numbers != null) {
+        nudges = pick(personal: personalLines(numbers, nudges.first.at));
       }
-      if (!await enabled()) return;
-      final at = now ?? DateTime.now();
-      final (salt, skipToday, active, s) = await (
-        _salt(),
-        spentToday(at),
-        lastActive(at),
-        settings(),
-      ).wait;
-      List<PlannedNudge> plan({List<NudgeLine> personal = const []}) =>
-          planNudges(
-            now: at,
-            salt: salt,
-            days: _days,
-            startMinute: s.startMinute,
-            endMinute: s.endMinute,
-            skipToday: skipToday,
-            weekdaysOnly: s.weekdaysOnly,
-            lastActive: active,
-            personal: personal,
-          );
-      var nudges = plan();
-      // The first nudge can quote the user's own numbers; they are fresh
-      // because planning runs again whenever something is added.
-      if (nudges.isNotEmpty) {
-        final numbers = await numbersFor(nudges.first.at);
-        if (numbers != null) {
-          nudges = plan(personal: personalLines(numbers, nudges.first.at));
-        }
-      }
-      for (final n in nudges) {
-        final dayIndex = DateTime.utc(
-          n.at.year,
-          n.at.month,
-          n.at.day,
-        ).difference(DateTime.utc(at.year, at.month, at.day)).inDays;
-        await notifications.scheduleOnce(
-          id: _base + dayIndex,
+    }
+    final today = DateTime.utc(now.year, now.month, now.day);
+    return [
+      for (final n in nudges)
+        (
+          id:
+              _base +
+              DateTime.utc(
+                n.at.year,
+                n.at.month,
+                n.at.day,
+              ).difference(today).inDays,
+          at: n.at,
           title: n.line.title,
           body: n.line.body,
-          at: n.at,
           payload: 'add_expense',
           channelId: 'nudges_channel',
           channelName: 'Spending nudges',
-        );
-      }
-    } catch (e) {
-      debugPrint('NudgeService: $e');
-    }
+        ),
+    ];
   }
 
   static String _date(DateTime d) =>

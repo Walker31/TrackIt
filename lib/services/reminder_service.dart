@@ -1,9 +1,12 @@
 import 'package:flutter/foundation.dart';
+import 'coalescing_runner.dart';
 import 'database_service.dart';
 import 'notification_service.dart';
 import 'nudge_service.dart';
 import 'prefs_service.dart';
 import 'progress_service.dart';
+import 'recurring_service.dart';
+import 'reminder_plan.dart';
 
 /// The daily check-in: at a time the user picks, skipped on days they've
 /// already logged something, mentioning their workout streak.
@@ -11,6 +14,9 @@ import 'progress_service.dart';
 /// Local notifications can't check a condition when they fire, so the next
 /// two weeks are scheduled as single notifications and today's is left out
 /// once something is logged. [reschedule] runs on start and after logging.
+///
+/// It also plans the other reminders (bills and nudges), so that no two
+/// arrive together; see [plan].
 class ReminderService {
   static const _base = 7000;
   static const _days = 14;
@@ -63,36 +69,101 @@ class ReminderService {
     return ((rows.first['n'] as int?) ?? 0) > 0;
   }
 
-  Future<void> reschedule({DateTime? now}) async {
-    // The daytime nudges follow the same moments (start-up, a new entry).
-    await NudgeService().reschedule(now: now);
-    final notifications = NotificationService();
+  // One pass at a time: overlapping passes (start-up and a new entry, say)
+  // could otherwise put back a reminder the other had just dropped.
+  static final _runner = CoalescingRunner(() => ReminderService()._apply());
+
+  /// Plans every reminder again: bills, the check-in and the nudges. Runs
+  /// on start, when an entry changes and when a reminder setting changes.
+  Future<void> reschedule() => _runner.run();
+
+  Future<void> _apply() async {
     try {
-      await notifications.cancel(_legacyDailyId);
-      for (var i = 0; i < _days; i++) {
-        await notifications.cancel(_base + i);
+      final planned = await plan();
+      final notifications = NotificationService();
+      for (final r in planned) {
+        // Scheduling an id again replaces it.
+        await notifications.scheduleOnce(
+          id: r.id,
+          title: r.title,
+          body: r.body,
+          at: r.at,
+          payload: r.payload,
+          channelId: r.channelId,
+          channelName: r.channelName,
+        );
       }
-      if (!await enabled()) return;
+      final kept = {for (final r in planned) r.id};
+      for (final id in [
+        _legacyDailyId,
+        for (var i = 0; i < _days; i++) _base + i,
+        ...NudgeService.ids,
+        ...RecurringService.reminderIds,
+      ]) {
+        if (!kept.contains(id)) await notifications.cancel(id);
+      }
+    } catch (e) {
+      debugPrint('ReminderService: $e');
+    }
+  }
+
+  /// Everything to schedule from [now] on, never two within [reminderGap].
+  /// Bills come first, then the check-in, then nudges: on an evening with a
+  /// bill reminder that one also asks to log the day, and a nudge too near
+  /// either is left out.
+  Future<List<PlannedReminder>> plan({DateTime? now}) async {
+    final at = now ?? DateTime.now();
+    // Today's bill reminder counts even once it has gone out.
+    final bills = await RecurringService().billReminders(now: at);
+    final billTimes = [for (final b in bills) b.at];
+
+    final checkIns = <PlannedReminder>[];
+    final askToLog = <DateTime>{};
+    if (await enabled()) {
       final (hour, minute) = await time();
-      final at = now ?? DateTime.now();
       final skipToday = await loggedOn(at);
       final streak = await ProgressService().streak(now: at);
       for (var i = 0; i < _days; i++) {
-        final when = DateTime(at.year, at.month, at.day + i, hour, minute);
-        if (!when.isAfter(at)) continue;
         if (i == 0 && skipToday) continue;
-        await notifications.scheduleOnce(
+        final when = DateTime(at.year, at.month, at.day + i, hour, minute);
+        if (tooClose(when, billTimes)) {
+          askToLog.addAll(billTimes.where((b) => tooClose(when, [b])));
+          continue;
+        }
+        checkIns.add((
           id: _base + i,
+          at: when,
           title: 'Time for a quick check-in',
           body: i == 0 && streak > 1
               ? 'Keep your $streak-day streak going: log today\'s spending '
                     'or workout.'
               : 'Log today\'s spending and workout. It takes a minute.',
-          at: when,
-        );
+          payload: null,
+          channelId: 'daily_reminder_channel',
+          channelName: 'Daily check-in',
+        ));
       }
-    } catch (e) {
-      debugPrint('ReminderService: $e');
     }
+
+    final nudges = await NudgeService().plan(
+      now: at,
+      avoid: [...billTimes, for (final c in checkIns) c.at],
+    );
+    return [
+      for (final b in bills)
+        askToLog.contains(b.at)
+            ? (
+                id: b.id,
+                at: b.at,
+                title: b.title,
+                body: '${b.body} Remember to log today too.',
+                payload: b.payload,
+                channelId: b.channelId,
+                channelName: b.channelName,
+              )
+            : b,
+      ...checkIns,
+      ...nudges,
+    ].where((r) => r.at.isAfter(at)).toList();
   }
 }

@@ -96,18 +96,19 @@ class NotificationService {
   }) async {
     if (!_ready) return;
 
-    const AndroidNotificationDetails androidDetails =
+    final AndroidNotificationDetails androidDetails =
         AndroidNotificationDetails(
           'trackit_channel',
           'TrackIt Notifications',
           importance: Importance.max,
           priority: Priority.high,
+          styleInformation: BigTextStyleInformation(body),
         );
 
-    const NotificationDetails details = NotificationDetails(
+    final NotificationDetails details = NotificationDetails(
       android: androidDetails,
-      iOS: DarwinNotificationDetails(),
-      macOS: DarwinNotificationDetails(),
+      iOS: const DarwinNotificationDetails(),
+      macOS: const DarwinNotificationDetails(),
     );
 
     await _notificationsPlugin.show(
@@ -182,6 +183,7 @@ class NotificationService {
         channelName,
         importance: Importance.max,
         priority: Priority.high,
+        styleInformation: BigTextStyleInformation(body),
       ),
       iOS: const DarwinNotificationDetails(),
       macOS: const DarwinNotificationDetails(),

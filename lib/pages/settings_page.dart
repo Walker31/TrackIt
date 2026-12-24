@@ -321,7 +321,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           title: 'Daytime nudges',
           subtitle:
               'A friendly reminder at a random time in the day. Skipped once '
-              'you have added a spend; fewer if you go quiet for a while.',
+              'you have added a spend or near another reminder; fewer if you '
+              'go quiet for a while.',
           showChevron: false,
           trailing: Switch(
             value: _nudges,

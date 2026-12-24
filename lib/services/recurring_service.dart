@@ -1,10 +1,11 @@
-import 'package:flutter/foundation.dart';
+import '../utils/format.dart';
 import '../models/expenses.dart';
 import 'api_service.dart';
 import 'database_service.dart';
 import 'id_generator.dart';
-import 'notification_service.dart';
 import 'prefs_service.dart';
+import 'reminder_plan.dart';
+import 'reminder_service.dart';
 import 'sync_outbox.dart';
 import 'sync_service.dart';
 
@@ -289,6 +290,7 @@ class RecurringService {
 
   /// Notification ids for "due tomorrow" reminders start here.
   static const _reminderBase = 6000;
+  static const _maxReminders = 50;
 
   static const _table = 'recurring_rules';
 
@@ -410,40 +412,58 @@ class RecurringService {
   /// Hour of the "due tomorrow" reminder, the evening before (default 7 PM).
   static const reminderHourKey = 'recurring_reminder_hour';
 
-  /// A notification the evening before each active rule is due.
-  Future<void> scheduleReminders() async {
-    try {
-      final rules = await all();
-      final hour = await PrefsService().getInt(reminderHourKey, 19);
-      final notifications = NotificationService();
-      for (var i = 0; i < 50; i++) {
-        await notifications.cancel(_reminderBase + i);
-      }
-      var i = 0;
-      for (final r in rules.where((r) => r.active).take(50)) {
-        final at = DateTime(
-          r.nextDate.year,
-          r.nextDate.month,
-          r.nextDate.day - 1,
-          hour,
-        );
-        if (at.isBefore(DateTime.now())) {
-          i++;
-          continue;
-        }
-        await notifications.scheduleOnce(
-          id: _reminderBase + i++,
-          title:
-              '${r.description ?? (r.isIncome ? 'Income' : 'Payment')} due tomorrow',
-          body:
-              '₹${r.amount.toStringAsFixed(r.amount == r.amount.roundToDouble() ? 0 : 2)} '
-              'will be added to your ${r.isIncome ? 'income' : 'spending'}.',
-          at: at,
-        );
-      }
-    } catch (e) {
-      debugPrint('RecurringService: reminders failed ($e)');
+  /// Notification ids bill reminders use.
+  static Iterable<int> get reminderIds =>
+      Iterable.generate(_maxReminders, (i) => _reminderBase + i);
+
+  /// Bill reminders are planned with the other reminders, so they don't
+  /// arrive together.
+  Future<void> scheduleReminders() => ReminderService().reschedule();
+
+  /// One reminder the evening before each day something is due, from today
+  /// on (today's included even if its time has passed).
+  Future<List<PlannedReminder>> billReminders({required DateTime now}) async {
+    final hour = await PrefsService().getInt(reminderHourKey, 19);
+    final today = _dateOnly(now);
+    final byEvening = <DateTime, List<RecurringRule>>{};
+    for (final r in await all()) {
+      if (!r.active) continue;
+      final due = r.nextDate;
+      final at = DateTime(due.year, due.month, due.day - 1, hour);
+      if (at.isBefore(today)) continue;
+      byEvening.putIfAbsent(at, () => []).add(r);
     }
+    final evenings = byEvening.keys.toList()..sort();
+    return [
+      for (final (i, at) in evenings.take(_maxReminders).indexed)
+        _billReminder(_reminderBase + i, at, byEvening[at]!),
+    ];
+  }
+
+  static PlannedReminder _billReminder(
+    int id,
+    DateTime at,
+    List<RecurringRule> due,
+  ) {
+    String name(RecurringRule r) =>
+        r.description ?? (r.isIncome ? 'Income' : 'Payment');
+    final first = due.first;
+    final one = due.length == 1;
+    final what = due.every((r) => !r.isIncome) ? 'bills' : 'entries';
+    return (
+      id: id,
+      at: at,
+      title: one
+          ? '${name(first)} due tomorrow'
+          : '${due.length} $what due tomorrow',
+      body: one
+          ? '${formatRupees(first.amount)} will be added to your '
+                '${first.isIncome ? 'income' : 'spending'}.'
+          : '${due.map((r) => '${name(r)} ${formatRupees(r.amount)}').join(', ')}.',
+      payload: null,
+      channelId: 'bills_channel',
+      channelName: 'Bills due',
+    );
   }
 }
 

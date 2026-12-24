@@ -170,12 +170,16 @@ class ExpenseProvider extends ChangeNotifier {
   Future<void> updateExpense(Expense expense) async {
     await _service.updateExpense(expense);
     await _reload();
+    // It may have moved to or away from today.
+    unawaited(ReminderService().reschedule());
     await _checkBudgets();
   }
 
   Future<void> deleteExpense(int id) async {
     await _service.deleteExpense(id);
     await _reload();
+    // Today may be empty again: bring its reminders back.
+    unawaited(ReminderService().reschedule());
     // Spending went down: lets a line crossed again warn again.
     await _checkBudgets();
   }
