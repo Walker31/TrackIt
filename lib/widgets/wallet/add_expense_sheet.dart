@@ -16,6 +16,8 @@ import '../../services/recurring_service.dart' show Frequency;
 import '../animated/animated_segmented_tabs.dart';
 import '../animated/fade_slide_in.dart';
 import '../animated/tap_scale.dart';
+import '../confirm_dialog.dart';
+import '../discard_guard.dart';
 import '../expense_entry_fields.dart';
 import '../glass_container.dart';
 import '../app_button.dart';
@@ -146,9 +148,6 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
         _attachmentUrl != null;
   }
 
-  /// Down-drag on the sheet so far, for the discard check (see [build]).
-  double _dragDown = 0;
-
   /// The editing transaction's category, subcategory and event, applied
   /// once the catalog has loaded.
   String? _pendingCategoryId;
@@ -255,36 +254,6 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
       );
     }
     if (_editing && _baseline == null && mounted) _baseline = _snapshot;
-  }
-
-  /// Asks before throwing away what was entered; true means close.
-  Future<bool> _confirmDiscard() async {
-    if (!_dirty) return true;
-    final discard = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(_editing ? 'Discard your changes?' : 'Discard this entry?'),
-        content: Text(
-          _editing
-              ? 'What you changed will not be saved.'
-              : 'What you entered will not be saved.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep editing'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text(
-              'Discard',
-              style: TextStyle(color: AppColors.expense),
-            ),
-          ),
-        ],
-      ),
-    );
-    return discard == true;
   }
 
   Future<void> _delete() async {
@@ -504,33 +473,12 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final dirty = _dirty;
-    // A bottom sheet dragged down closes without asking, so while there is
-    // something to lose, the drag is caught here and turned into the
-    // discard question. Scrolling inside the form is unaffected. The
-    // detector is always in the tree (with no handlers when clean) so the
-    // form below keeps its state when the first keystroke makes it dirty.
-    final catchDrag = dirty && !SheetPresentation.isDialog(context);
-    final sheet = GestureDetector(
-      onVerticalDragStart: catchDrag ? (_) => _dragDown = 0 : null,
-      onVerticalDragUpdate: catchDrag ? (d) => _dragDown += d.delta.dy : null,
-      onVerticalDragEnd: catchDrag
-          ? (d) {
-              if (_dragDown > 60 || (d.primaryVelocity ?? 0) > 700) {
-                Navigator.maybePop(context);
-              }
-            }
-          : null,
+    // Back, Escape, the close button, a swipe down and a tap outside all
+    // ask first.
+    return DiscardGuard(
+      dirty: _dirty,
+      editing: _editing,
       child: SaveShortcut(onSave: _save, child: _buildSheet(context)),
-    );
-    // Back, Escape, the close button and a tap outside all ask first.
-    return PopScope(
-      canPop: !dirty,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        if (await _confirmDiscard() && mounted) Navigator.pop(this.context);
-      },
-      child: sheet,
     );
   }
 
@@ -876,7 +824,14 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
             OverflowBar(
               children: [
                 TextButton(
-                  onPressed: () {
+                  onPressed: () async {
+                    final confirmed = await confirmDestructive(
+                      context,
+                      title: 'Remove this receipt?',
+                      message: 'The photo will be taken off this entry.',
+                      action: 'Remove',
+                    );
+                    if (!confirmed || !mounted || !context.mounted) return;
                     setState(() => _attachmentUrl = null);
                     Navigator.pop(context);
                   },

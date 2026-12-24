@@ -10,6 +10,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_text_styles.dart';
 import '../../utils/format.dart';
 import '../app_button.dart';
+import '../discard_guard.dart';
 import '../glass_container.dart';
 
 enum _Ends { never, onDate, afterCount }
@@ -56,8 +57,36 @@ class _RecurringRuleSheetState extends State<RecurringRuleSheet> {
   @override
   void initState() {
     super.initState();
+    // Rebuild on typing so the discard check stays current.
+    _note.addListener(_refresh);
+    _amount.addListener(_refresh);
     _load();
   }
+
+  void _refresh() => setState(() {});
+
+  /// Everything the form holds, to tell whether an edit changed anything.
+  String get _snapshot => [
+    _type.name,
+    _note.text,
+    _amount.text,
+    _frequency.name,
+    _date.toIso8601String(),
+    _ends.name,
+    _endDate?.toIso8601String(),
+    _count.text,
+    _categoryId,
+    _accountId,
+    _payment?.name,
+  ].join('|');
+
+  /// The rule as opened; set once the categories have filled in.
+  String? _baseline;
+
+  /// Whether closing now would throw away something the user entered.
+  bool get _dirty => _e != null
+      ? _baseline != null && _snapshot != _baseline
+      : _note.text.trim().isNotEmpty || _amount.text.trim().isNotEmpty;
 
   @override
   void dispose() {
@@ -83,6 +112,7 @@ class _RecurringRuleSheetState extends State<RecurringRuleSheet> {
                 ?.id ??
             categories.firstOrNull?.id;
       }
+      _baseline ??= _snapshot;
     });
   }
 
@@ -171,7 +201,13 @@ class _RecurringRuleSheetState extends State<RecurringRuleSheet> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => DiscardGuard(
+    dirty: _dirty,
+    editing: _e != null,
+    child: _buildSheet(context),
+  );
+
+  Widget _buildSheet(BuildContext context) {
     final today = DateUtils.dateOnly(DateTime.now());
     final preview = RecurringRule.starting(
       first: _date,

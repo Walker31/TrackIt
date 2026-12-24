@@ -11,6 +11,7 @@ import '../../widgets/app_button.dart';
 import '../../widgets/app_snackbar.dart';
 import '../../widgets/auth_field.dart';
 import '../../widgets/auth_scaffold.dart';
+import '../../widgets/confirm_account_switch.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
@@ -38,12 +39,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       return;
     }
 
+    final username = _usernameController.text.trim();
+    if (!await confirmAccountSwitch(context, username) || !mounted) return;
+
     final error = await ref
         .read(authProvider)
-        .login(
-          _usernameController.text.trim(),
-          _passwordController.text.trim(),
-        );
+        .login(username, _passwordController.text.trim());
 
     if (mounted) {
       if (error == null) {

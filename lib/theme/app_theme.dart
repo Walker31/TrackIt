@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'app_colors.dart';
 import 'app_text_styles.dart';
 import 'app_transitions.dart';
@@ -21,6 +22,26 @@ class AppTheme {
     backButtonIconBuilder: (context) =>
         const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
   );
+
+  /// Status and navigation bar style for every screen that doesn't set its
+  /// own. Android keeps the last colours it was given, so without this the
+  /// splash screen's green stays under the bottom bar.
+  static SystemUiOverlayStyle systemBars(
+    Brightness brightness, {
+    Color? navigationBar,
+  }) {
+    final dark = brightness == Brightness.dark;
+    final icons = dark ? Brightness.light : Brightness.dark;
+    return SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: icons,
+      statusBarBrightness: brightness,
+      systemNavigationBarColor:
+          navigationBar ??
+          (dark ? AppColors.darkBackground : AppColors.lightBackground),
+      systemNavigationBarIconBrightness: icons,
+    );
+  }
 
   static ThemeData get lightTheme => _build(Brightness.light);
   static ThemeData get darkTheme => _build(Brightness.dark);

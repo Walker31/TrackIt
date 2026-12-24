@@ -87,6 +87,15 @@ class _AccountsPageState extends ConsumerState<AccountsPage> {
   }
 
   Future<void> _archive(Account a) async {
+    final confirmed = await confirmDestructive(
+      context,
+      title: 'Hide ${a.name}?',
+      message:
+          'It leaves this list and your total, and new entries can\'t use it. '
+          'Its transactions are kept. You can undo right after, but not later.',
+      action: 'Hide',
+    );
+    if (!confirmed || !mounted) return;
     await AccountService().save(a.copyWith(archived: true));
     _reload();
     if (!mounted) return;

@@ -419,6 +419,14 @@ class _SetList extends StatelessWidget {
               color: AppColors.expense.withValues(alpha: 0.12),
               child: Icon(Icons.delete_outline, color: AppColors.expense),
             ),
+            confirmDismiss: (_) => confirmDestructive(
+              context,
+              title: 'Delete set ${set.setNumber}?',
+              message: set.isCompleted
+                  ? '${formatWeight(set.weight)} kg × ${set.reps} of '
+                        '${exercise.name} will be removed.'
+                  : 'It will be removed from ${exercise.name}.',
+            ),
             onDismissed: (_) async {
               await provider.deleteSet(set.id!);
               if (!context.mounted) return;

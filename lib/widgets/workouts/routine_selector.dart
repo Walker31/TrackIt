@@ -50,7 +50,7 @@ class RoutineSelector extends StatelessWidget {
                 return Padding(
                   padding: const EdgeInsets.only(right: 12),
                   child: InkWell(
-                    onTap: () => provider.startWorkoutFromRoutine(routine),
+                    onTap: () => _start(context, routine),
                     onLongPress: () => _confirmDelete(context, routine),
                     onSecondaryTap: () => _confirmDelete(context, routine),
                     borderRadius: BorderRadius.circular(16),
@@ -95,6 +95,23 @@ class RoutineSelector extends StatelessWidget {
           ),
       ],
     );
+  }
+
+  /// Starting a routine takes the place of today's session on screen, so
+  /// ask when there is one: a stray tap would otherwise swap it out.
+  Future<void> _start(BuildContext context, Routine routine) async {
+    if (provider.todayWorkout?.exercises.isNotEmpty ?? false) {
+      final confirmed = await confirmDestructive(
+        context,
+        title: 'Start "${routine.name}"?',
+        message:
+            "You already have a workout today. It stays in your history, and "
+            'this starts a new one in its place.',
+        action: 'Start',
+      );
+      if (!confirmed) return;
+    }
+    await provider.startWorkoutFromRoutine(routine);
   }
 
   /// Asks first, then deletes with an undo.

@@ -2,6 +2,7 @@ import 'group_icon.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text_styles.dart';
+import '../discard_guard.dart';
 import '../glass_container.dart';
 import '../app_button.dart';
 
@@ -32,7 +33,25 @@ class _CreateGroupSheetState extends State<CreateGroupSheet> {
   String? _error;
 
   @override
-  Widget build(BuildContext context) {
+  void initState() {
+    super.initState();
+    // Rebuild on typing so the discard check stays current.
+    _nameController.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => DiscardGuard(
+    dirty: _nameController.text.trim().isNotEmpty,
+    child: _buildSheet(context),
+  );
+
+  Widget _buildSheet(BuildContext context) {
     return GlassContainer(
       padding: EdgeInsets.only(
         bottom: MediaQuery.viewInsetsOf(context).bottom + 24,
@@ -52,7 +71,7 @@ class _CreateGroupSheetState extends State<CreateGroupSheet> {
               const Text("New event", style: AppTextStyles.h2),
               IconButton(
                 tooltip: 'Close',
-                onPressed: () => Navigator.pop(context),
+                onPressed: () => Navigator.maybePop(context),
                 icon: const Icon(Icons.close),
               ),
             ],

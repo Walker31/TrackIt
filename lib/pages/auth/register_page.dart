@@ -8,6 +8,7 @@ import '../../widgets/app_button.dart';
 import '../../widgets/app_snackbar.dart';
 import '../../widgets/auth_field.dart';
 import '../../widgets/auth_scaffold.dart';
+import '../../widgets/confirm_account_switch.dart';
 
 class RegisterPage extends ConsumerStatefulWidget {
   const RegisterPage({super.key});
@@ -43,10 +44,13 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
       return;
     }
 
+    final username = _usernameController.text.trim();
+    if (!await confirmAccountSwitch(context, username) || !mounted) return;
+
     final error = await ref
         .read(authProvider)
         .register(
-          _usernameController.text.trim(),
+          username,
           _passwordController.text.trim(),
           _emailController.text.trim(),
         );

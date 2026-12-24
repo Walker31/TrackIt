@@ -77,16 +77,21 @@ class AppModeService {
   static String _accountId(String username) =>
       '$username@${ApiService.baseUrl}';
 
+  /// Whether signing in as [username] would clear another account's data
+  /// from this device (see [adoptAccount]).
+  Future<bool> wouldClearData(String username) async {
+    final previous = await account();
+    return previous != null && previous != _accountId(username);
+  }
+
   /// Call on signing in as [username], before anything syncs. Another
   /// account's data must not show to, or upload into, this one, so it is
   /// cleared first. Data made without an account stays and uploads.
   Future<void> adoptAccount(String username) async {
-    final next = _accountId(username);
-    final previous = await account();
-    if (previous != null && previous != next) {
+    if (await wouldClearData(username)) {
       await _dbService.clearUserData();
     }
-    await _write(accountKey, next);
+    await _write(accountKey, _accountId(username));
   }
 
   /// Installs from before accounts were recorded: note the signed-in one.

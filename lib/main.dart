@@ -102,7 +102,10 @@ class App extends ConsumerWidget {
         ).clamp(minScaleFactor: 0.85, maxScaleFactor: 2.0);
         return MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: scaler),
-          child: child!,
+          child: AnnotatedRegion<SystemUiOverlayStyle>(
+            value: AppTheme.systemBars(effectiveBrightness),
+            child: child!,
+          ),
         );
       },
     );

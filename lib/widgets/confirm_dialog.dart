@@ -7,6 +7,7 @@ Future<bool> confirmDestructive(
   required String title,
   required String message,
   String action = 'Delete',
+  String cancel = 'Cancel',
 }) async {
   final confirmed = await showDialog<bool>(
     context: context,
@@ -16,7 +17,7 @@ Future<bool> confirmDestructive(
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context, false),
-          child: const Text('Cancel'),
+          child: Text(cancel),
         ),
         TextButton(
           onPressed: () => Navigator.pop(context, true),

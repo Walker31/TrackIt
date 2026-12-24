@@ -5,6 +5,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_text_styles.dart';
 import '../../models/expenses.dart';
 import '../animated/animated_segmented_tabs.dart';
+import '../discard_guard.dart';
 import '../glass_container.dart';
 import '../app_button.dart';
 import '../ledger_row.dart' show formatRupees;
@@ -152,8 +153,10 @@ class _SettleUpSheetState extends State<SettleUpSheet> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      SaveShortcut(onSave: _save, child: _buildSheet(context));
+  Widget build(BuildContext context) => DiscardGuard(
+    dirty: _amountEdited,
+    child: SaveShortcut(onSave: _save, child: _buildSheet(context)),
+  );
 
   Widget _buildSheet(BuildContext context) {
     final others = _others;
@@ -180,7 +183,7 @@ class _SettleUpSheetState extends State<SettleUpSheet> {
               const Text("Settle up", style: AppTextStyles.h2),
               IconButton(
                 tooltip: 'Close',
-                onPressed: () => Navigator.pop(context),
+                onPressed: () => Navigator.maybePop(context),
                 icon: const Icon(Icons.close),
               ),
             ],
@@ -265,7 +268,7 @@ class _SettleUpSheetState extends State<SettleUpSheet> {
               Expanded(
                 child: TextField(
                   controller: _amountController,
-                  onChanged: (_) => _amountEdited = true,
+                  onChanged: (_) => setState(() => _amountEdited = true),
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),

@@ -11,6 +11,7 @@ import 'package:trackit/pages/analytics_screen.dart';
 import 'package:trackit/pages/workouts_screen.dart';
 import 'package:trackit/theme/app_colors.dart';
 import 'package:trackit/theme/app_text_styles.dart';
+import 'package:trackit/theme/app_theme.dart';
 import 'package:trackit/theme/responsive.dart';
 import 'package:trackit/widgets/brand_mark.dart';
 import 'package:trackit/widgets/sync_status.dart';
@@ -264,26 +265,33 @@ class _LayoutState extends State<Layout> with SingleTickerProviderStateMixin {
 
   Widget _buildBottomBar() {
     final isDark = AppColors.isDark;
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        border: Border(
-          top: BorderSide(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.07)
-                : Colors.black.withValues(alpha: 0.06),
+    // The system navigation bar continues the bar's colour.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.systemBars(
+        isDark ? Brightness.dark : Brightness.light,
+        navigationBar: AppColors.surface,
+      ),
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          border: Border(
+            top: BorderSide(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.07)
+                  : Colors.black.withValues(alpha: 0.06),
+            ),
           ),
         ),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Row(
-            children: [
-              for (var i = 0; i < _items.length; i++)
-                Expanded(child: _buildNavItem(i)),
-            ],
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              children: [
+                for (var i = 0; i < _items.length; i++)
+                  Expanded(child: _buildNavItem(i)),
+              ],
+            ),
           ),
         ),
       ),

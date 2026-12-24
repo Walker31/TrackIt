@@ -1,3 +1,4 @@
+import '../discard_guard.dart';
 import '../expense_entry_fields.dart';
 import 'package:material_ui/material_ui.dart';
 import '../app_shortcuts.dart';
@@ -90,6 +91,43 @@ class _AddGroupExpenseSheetState extends State<AddGroupExpenseSheet> {
         };
       }
     }
+    _baseline = _snapshot;
+    // Rebuild on typing so the discard check stays current.
+    for (final c in [
+      _amountController,
+      _descController,
+      ..._shareControllers.values,
+    ]) {
+      c.addListener(_refresh);
+    }
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  /// Everything the form holds, to tell whether an edit changed anything.
+  String get _snapshot => [
+    _amountController.text,
+    _descController.text,
+    _category.name,
+    _splitType.name,
+    _payerMemberId,
+    ...(_includedMemberIds.toList()..sort()),
+    for (final c in _shareControllers.values) c.text,
+    _receiptUrl,
+  ].join('|');
+
+  /// The form as it opened.
+  late final String _baseline;
+
+  /// Whether closing now would throw away something the user entered.
+  bool get _dirty {
+    if (_isUploadingReceipt) return true;
+    if (widget.initial != null) return _snapshot != _baseline;
+    return _amountController.text.trim().isNotEmpty ||
+        _descController.text.trim().isNotEmpty ||
+        _receiptUrl != null;
   }
 
   /// 120.0 -> "120", 33.333 -> "33.33".
@@ -251,8 +289,11 @@ class _AddGroupExpenseSheetState extends State<AddGroupExpenseSheet> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      SaveShortcut(onSave: _save, child: _buildSheet(context));
+  Widget build(BuildContext context) => DiscardGuard(
+    dirty: _dirty,
+    editing: widget.initial != null,
+    child: SaveShortcut(onSave: _save, child: _buildSheet(context)),
+  );
 
   Widget _buildSheet(BuildContext context) {
     final insets = MediaQuery.viewInsetsOf(context);
@@ -285,7 +326,7 @@ class _AddGroupExpenseSheetState extends State<AddGroupExpenseSheet> {
                       ),
                     ),
                     IconButton(
-                      onPressed: () => Navigator.pop(context),
+                      onPressed: () => Navigator.maybePop(context),
                       icon: const Icon(Icons.close_rounded),
                       tooltip: 'Close',
                     ),
