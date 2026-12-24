@@ -95,11 +95,27 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
   /// The amount in rupees, which is what gets saved and totalled.
   double get _amount {
     if (_currency.isHome) return _entered;
+    // The rate is shown rounded; working the rupees out again from it would
+    // shift the amount of an entry whose money wasn't touched.
+    final initial = widget.initial;
+    if (initial != null &&
+        initial.isForeign &&
+        _currency.code == initial.currency &&
+        _amountController.text == _initialAmountText &&
+        _rateController.text == _initialRateText) {
+      return initial.amount;
+    }
     final rate = _rate;
     return rate == null || rate <= 0 ? 0 : toHome(_entered, rate);
   }
 
   bool get _editing => widget.initial != null;
+
+  /// The foreign amount and rate an edited entry opened with.
+  String? _initialAmountText;
+  String? _initialRateText;
+
+  bool _accountDefaulted = false;
 
   /// Everything the form holds, to tell whether an edit changed anything.
   String get _snapshot => [
@@ -169,6 +185,8 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
             ? original.toStringAsFixed(0)
             : original.toStringAsFixed(2);
         _rateController.text = _trimRate(initial.amount / original);
+        _initialAmountText = _amountController.text;
+        _initialRateText = _rateController.text;
       }
     }
     _rateController.addListener(() => setState(() => _error = null));
@@ -195,14 +213,24 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
   Future<void> _load() async {
     final categories = await _catalog.getCategories(type: _type);
     final events = await _catalog.getEvents();
-    final accounts = await AccountService().accounts();
-    final lastAccount = widget.initial == null && _accountId == null
-        ? await AccountService().lastUsed()
-        : null;
+    // Archived accounts aren't offered, except the one an edited entry is
+    // already on, so that saving doesn't take it off.
+    final own = widget.initial?.accountId;
+    final accounts = [
+      for (final a in await AccountService().accounts(includeArchived: true))
+        if (!a.archived || a.id == own) a,
+    ];
+    final lastAccount = await AccountService().lastUsed();
     if (!mounted) return;
     setState(() {
       _accounts = accounts;
-      _accountId ??= lastAccount ?? accounts.firstOrNull?.id;
+      // Only a new entry gets a default, and only once: this runs again when
+      // the type changes, by when "no account" may be the user's choice.
+      if (!_editing && !_accountDefaulted) {
+        _accountId ??=
+            lastAccount ?? accounts.where((a) => !a.archived).firstOrNull?.id;
+      }
+      _accountDefaulted = true;
     });
     final wantedId = _pendingCategoryId ?? _lastCategory[_type];
     _pendingCategoryId = null;
@@ -356,11 +384,13 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
 
   Future<void> _pickDate() async {
     final now = DateTime.now();
+    final first = DateTime(now.year - 5);
+    // The picker refuses to open on a date outside its range.
     final picked = await showDatePicker(
       context: context,
       initialDate: _date,
-      firstDate: DateTime(now.year - 5),
-      lastDate: now,
+      firstDate: _date.isBefore(first) ? _date : first,
+      lastDate: _date.isAfter(now) ? _date : now,
     );
     if (picked != null && mounted) setState(() => _date = picked);
   }
