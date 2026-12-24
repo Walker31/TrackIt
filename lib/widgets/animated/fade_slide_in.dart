@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Fades and slides a child in from below once, on first build. Give list
 /// items an increasing [index] to get a staggered entrance.

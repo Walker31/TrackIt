@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Wraps [child] with a subtle press-down scale, for cards/tiles that
 /// aren't already backed by Material's own ripple feedback.

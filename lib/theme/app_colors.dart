@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// App color palette, modelled on Splitwise: neutral greys, one teal
 /// accent, teal for money coming in and orange for money going out.

@@ -1,5 +1,5 @@
 import '../widgets/wallet/group_icon.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../services/prefs_service.dart';
 import '../utils/format.dart';

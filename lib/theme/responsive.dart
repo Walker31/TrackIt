@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Window size classes, following Material's breakpoints.
 enum WindowSize {

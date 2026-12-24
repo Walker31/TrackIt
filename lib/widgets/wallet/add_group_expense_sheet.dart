@@ -1,5 +1,5 @@
 import '../expense_entry_fields.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../app_shortcuts.dart';
 import '../app_sheet.dart';
 import '../../theme/app_colors.dart';

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Wider than this, sheets open as a centred dialog instead of sliding up
 /// from the bottom edge: on a desktop window a full-width bottom sheet

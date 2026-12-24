@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Surface with a hairline border. In the light theme a faint shadow lifts
 /// it off the grey page; the dark theme relies on surface contrast alone.

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../theme/app_text_styles.dart';
 
 /// Round initial avatar. Each name always gets the same colour, so people

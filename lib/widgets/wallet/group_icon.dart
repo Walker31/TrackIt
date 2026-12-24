@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Material icons for the emoji offered when creating an event. The emoji
 /// is what's stored and synced; drawing an icon instead means it shows the
