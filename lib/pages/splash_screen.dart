@@ -1,185 +1,167 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import '../providers/auth_provider.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
-import '../widgets/brand_mark.dart';
 
+/// First screen while sign-in status loads. It continues the phone's own
+/// launch screen (android/app/src/main/res/drawable/launch_background.xml
+/// and values-v31/styles.xml): the same flat colour and the same mark
+/// in the same place, so nothing jumps when Flutter takes over.
+/// The name then fades in below, and the app moves on as soon as it is
+/// ready.
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
+
   @override
   ConsumerState<SplashScreen> createState() => _SplashScreenState();
 }
 
 class _SplashScreenState extends ConsumerState<SplashScreen>
-    with TickerProviderStateMixin {
-  late final AnimationController _intro = AnimationController(
-    duration: const Duration(milliseconds: 1100),
-    vsync: this,
-  )..forward();
+    with SingleTickerProviderStateMixin {
+  /// Size of the mark's image, margins included; matches the native launch screens.
+  static const double logoSize = 160;
 
-  // Slow breathing glow behind the logo while we wait.
-  late final AnimationController _pulse = AnimationController(
-    duration: const Duration(milliseconds: 1600),
-    vsync: this,
-  )..repeat(reverse: true);
+  /// Shortest time on screen, so the name doesn't flash past when start-up
+  /// is instant. Was a fixed 1.1s after loading; now this is the whole wait.
+  static const _minimumShown = Duration(milliseconds: 650);
 
-  late final Animation<double> _logoScale = CurvedAnimation(
-    parent: _intro,
-    curve: const Interval(0, 0.6, curve: Curves.easeOutBack),
-  );
-  late final Animation<double> _textReveal = CurvedAnimation(
-    parent: _intro,
-    curve: const Interval(0.35, 1, curve: Curves.easeOutCubic),
+  /// When to admit that start-up is taking a while.
+  static const _slowAfter = Duration(milliseconds: 2500);
+
+  late final AnimationController _reveal = AnimationController(
+    duration: const Duration(milliseconds: 450),
+    vsync: this,
   );
 
-  // Only show a progress hint if start-up is slower than the intro.
-  bool _showProgress = false;
+  /// Completes once the splash has been up for [_minimumShown].
+  late final Future<void> _minimum = Future.delayed(_minimumShown);
+  bool _slow = false;
+  final _timers = <Timer>[];
+  bool _left = false;
 
   @override
   void initState() {
     super.initState();
-    Future.delayed(const Duration(milliseconds: 1800), () {
-      if (mounted) setState(() => _showProgress = true);
-    });
-
-    // Wait for auth status to be determined
-    Future.microtask(() {
-      _checkAuthAndNavigate();
-    });
+    _minimum; // Start the clock now, not when sign-in finishes.
+    _timers
+      ..add(Timer(const Duration(milliseconds: 120), _reveal.forward))
+      ..add(Timer(_slowAfter, () => setState(() => _slow = true)));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _waitForAuth());
   }
 
-  void _checkAuthAndNavigate() {
-    final authState = ref.read(authProvider).state;
-    if (authState.status != AuthStatus.initial) {
-      _navigateToNext(authState.status);
-    } else {
-      // Listen for changes
-      ref.listenManual(authProvider, (previous, next) {
-        if (next.state.status != AuthStatus.initial) {
-          _navigateToNext(next.state.status);
-        }
-      });
-    }
-  }
-
-  void _navigateToNext(AuthStatus status) {
+  void _waitForAuth() {
     if (!mounted) return;
-
-    // Let the intro animation finish before moving on
-    Future.delayed(const Duration(milliseconds: 1100), () {
-      if (mounted) {
-        if (status == AuthStatus.authenticated || status == AuthStatus.local) {
-          context.go('/home');
-        } else {
-          context.go('/welcome');
-        }
-      }
+    final status = ref.read(authProvider).state.status;
+    if (status != AuthStatus.initial) {
+      _leave(status);
+      return;
+    }
+    ref.listenManual(authProvider, (_, next) {
+      if (next.state.status != AuthStatus.initial) _leave(next.state.status);
     });
+  }
+
+  Future<void> _leave(AuthStatus status) async {
+    if (_left) return;
+    _left = true;
+    await _minimum;
+    if (!mounted) return;
+    context.go(
+      status == AuthStatus.authenticated || status == AuthStatus.local
+          ? '/home'
+          : '/welcome',
+    );
   }
 
   @override
   void dispose() {
-    _intro.dispose();
-    _pulse.dispose();
+    for (final t in _timers) {
+      t.cancel();
+    }
+    _reveal.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(gradient: AppColors.splashGradient),
-        child: SafeArea(
-          child: Stack(
-            children: [
-              Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                      width: 140,
-                      height: 140,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          AnimatedBuilder(
-                            animation: _pulse,
-                            builder: (context, _) => Container(
-                              width: 96 + 40 * _pulse.value,
-                              height: 96 + 40 * _pulse.value,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: Colors.white.withValues(
-                                  alpha: 0.14 * (1 - _pulse.value) + 0.04,
-                                ),
-                              ),
-                            ),
-                          ),
-                          ScaleTransition(
-                            scale: _logoScale,
-                            child: const BrandMark(size: 84, onGradient: true),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    FadeTransition(
-                      opacity: _textReveal,
-                      child: SlideTransition(
-                        position: Tween<Offset>(
-                          begin: const Offset(0, 0.3),
-                          end: Offset.zero,
-                        ).animate(_textReveal),
-                        child: Column(
-                          children: [
-                            Text(
-                              'TrackIt',
-                              style: AppTextStyles.h1.copyWith(
-                                color: Colors.white,
-                                fontSize: 34,
-                                letterSpacing: -0.5,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Spending and training, in one place',
-                              style: AppTextStyles.bodyMd.copyWith(
-                                color: Colors.white.withValues(alpha: 0.8),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
+    final still = MediaQuery.disableAnimationsOf(context);
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      // White status and navigation bar icons on the green.
+      value: SystemUiOverlayStyle.light.copyWith(
+        statusBarColor: Colors.transparent,
+        systemNavigationBarColor: AppColors.splash,
+      ),
+      child: Scaffold(
+        backgroundColor: AppColors.splash,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Dead centre of the whole window, like the native screen.
+            Center(
+              child: Semantics(
+                label: 'TrackIt',
+                image: true,
+                child: Image.asset(
+                  'assets/splash_logo.png',
+                  width: logoSize,
+                  height: logoSize,
+                  filterQuality: FilterQuality.medium,
                 ),
               ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 48,
-                child: AnimatedOpacity(
-                  opacity: _showProgress ? 1 : 0,
-                  duration: const Duration(milliseconds: 300),
-                  child: Center(
-                    child: SizedBox(
-                      width: 120,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(2),
-                        child: LinearProgressIndicator(
-                          minHeight: 3,
+            ),
+            // The name below, without moving the mark.
+            LayoutBuilder(
+              builder: (context, box) => Padding(
+                padding: EdgeInsets.only(
+                  top: box.maxHeight / 2 + logoSize / 2,
+                  left: 24,
+                  right: 24,
+                ),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: FadeTransition(
+                    opacity: still
+                        ? const AlwaysStoppedAnimation(1.0)
+                        : CurvedAnimation(
+                            parent: _reveal,
+                            curve: Curves.easeOut,
+                          ),
+                    child: ExcludeSemantics(
+                      child: Text(
+                        'TrackIt',
+                        style: AppTextStyles.h3.copyWith(
                           color: Colors.white,
-                          backgroundColor: Colors.white.withValues(alpha: 0.2),
+                          fontSize: 20,
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+            // Only when start-up drags on.
+            Positioned(
+              left: 24,
+              right: 24,
+              bottom: 40 + MediaQuery.paddingOf(context).bottom,
+              child: AnimatedOpacity(
+                opacity: _slow ? 1 : 0,
+                duration: const Duration(milliseconds: 300),
+                child: Text(
+                  'Getting things ready…',
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.bodySm.copyWith(color: Colors.white),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

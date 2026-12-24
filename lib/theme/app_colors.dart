@@ -81,8 +81,9 @@ class AppColors {
 
   static LinearGradient get brandGradient => primaryGradient;
 
-  /// Launch gradient (splash; mirrored in web/index.html).
-  static const LinearGradient splashGradient = primaryGradient;
+  /// Launch screen colour. Mirrored in web/index.html and the Android
+  /// launch_background.xml and values-v31/styles.xml.
+  static const Color splash = Color(0xFF15A789);
 
   static LinearGradient get surfaceGradient => LinearGradient(
     colors: [surface, background],
