@@ -409,8 +409,20 @@ class RecurringService {
     return added;
   }
 
-  /// Hour of the "due tomorrow" reminder, the evening before (default 7 PM).
+  /// Time of the "due tomorrow" reminder, the evening before (default 7 PM).
   static const reminderHourKey = 'recurring_reminder_hour';
+  static const _reminderMinuteKey = 'recurring_reminder_minute';
+
+  Future<(int, int)> reminderTime() async => (
+    await PrefsService().getInt(reminderHourKey, 19),
+    await PrefsService().getInt(_reminderMinuteKey, 0),
+  );
+
+  Future<void> setReminderTime(int hour, int minute) async {
+    await PrefsService().set(reminderHourKey, '$hour');
+    await PrefsService().set(_reminderMinuteKey, '$minute');
+    await scheduleReminders();
+  }
 
   /// Notification ids bill reminders use.
   static Iterable<int> get reminderIds =>
@@ -423,13 +435,13 @@ class RecurringService {
   /// One reminder the evening before each day something is due, from today
   /// on (today's included even if its time has passed).
   Future<List<PlannedReminder>> billReminders({required DateTime now}) async {
-    final hour = await PrefsService().getInt(reminderHourKey, 19);
+    final (hour, minute) = await reminderTime();
     final today = _dateOnly(now);
     final byEvening = <DateTime, List<RecurringRule>>{};
     for (final r in await all()) {
       if (!r.active) continue;
       final due = r.nextDate;
-      final at = DateTime(due.year, due.month, due.day - 1, hour);
+      final at = DateTime(due.year, due.month, due.day - 1, hour, minute);
       if (at.isBefore(today)) continue;
       byEvening.putIfAbsent(at, () => []).add(r);
     }

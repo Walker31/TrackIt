@@ -69,6 +69,15 @@ void main() {
     );
   });
 
+  test('bill reminders keep the minutes of the chosen time', () async {
+    await RecurringService().setReminderTime(19, 30);
+    await bill('Rent', 15000, DateTime(2026, 11, 26));
+    final planned = await RecurringService().billReminders(
+      now: DateTime(2026, 11, 23, 9),
+    );
+    expect(planned.single.at, DateTime(2026, 11, 25, 19, 30));
+  });
+
   test('opening the app after a bill reminder does not bring the check-in '
       'back', () async {
     await bill('Rent', 15000, DateTime(2026, 11, 24));

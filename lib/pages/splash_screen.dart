@@ -146,19 +146,49 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                 ),
               ),
             ),
-            // Only when start-up drags on.
             Positioned(
               left: 24,
               right: 24,
               bottom: 40 + MediaQuery.paddingOf(context).bottom,
-              child: AnimatedOpacity(
-                opacity: _slow ? 1 : 0,
-                duration: const Duration(milliseconds: 300),
-                child: Text(
-                  'Getting things ready…',
-                  textAlign: TextAlign.center,
-                  style: AppTextStyles.bodySm.copyWith(color: Colors.white),
-                ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Only when start-up drags on.
+                  AnimatedOpacity(
+                    opacity: _slow ? 1 : 0,
+                    duration: const Duration(milliseconds: 300),
+                    child: Text(
+                      'Getting things ready…',
+                      textAlign: TextAlign.center,
+                      style: AppTextStyles.bodySm.copyWith(color: Colors.white),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  FadeTransition(
+                    opacity: still
+                        ? const AlwaysStoppedAnimation(1.0)
+                        : _reveal,
+                    child: Text.rich(
+                      const TextSpan(
+                        children: [
+                          TextSpan(text: 'Made with '),
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.middle,
+                            child: Icon(
+                              Icons.favorite_rounded,
+                              size: 14,
+                              color: Colors.white,
+                            ),
+                          ),
+                          TextSpan(text: ' by Walker'),
+                        ],
+                      ),
+                      semanticsLabel: 'Made with love by Walker',
+                      textAlign: TextAlign.center,
+                      style: AppTextStyles.bodySm.copyWith(color: Colors.white),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

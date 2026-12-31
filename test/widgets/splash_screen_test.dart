@@ -67,6 +67,7 @@ void main() {
       0,
     );
     await tester.pump(const Duration(seconds: 2));
+    expect(find.bySemanticsLabel('Made with love by Walker'), findsOneWidget);
     expect(
       tester
           .widget<AnimatedOpacity>(

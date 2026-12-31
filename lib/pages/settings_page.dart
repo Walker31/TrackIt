@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../providers/app_providers.dart';
 import '../providers/auth_provider.dart';
@@ -34,8 +35,8 @@ import '../widgets/confirm_dialog.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/label_value_row.dart';
 
-/// Settings as grouped rows: account, appearance, budget, data & sync,
-/// backup.
+/// Settings as a few grouped cards: account and sync, preferences,
+/// reminders, backup and export, about.
 /// Values that need typing open a sheet instead of sitting inline.
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
@@ -45,6 +46,24 @@ class SettingsPage extends ConsumerStatefulWidget {
 }
 
 class _SettingsPageState extends ConsumerState<SettingsPage> {
+  /// The CI run number, matching the release tag (v1.0.0-build.28). Empty in
+  /// local builds. Android's own versionCode won't do: per-CPU APKs add an
+  /// offset to it, so build 28 would read 2028.
+  static const _buildNumber = String.fromEnvironment('BUILD_NUMBER');
+
+  final Future<String> _version = _loadVersion();
+
+  /// Never fails: the row is built only once scrolled to, so an error
+  /// before then would go unhandled.
+  static Future<String> _loadVersion() async {
+    try {
+      final version = (await PackageInfo.fromPlatform()).version;
+      return _buildNumber.isEmpty ? version : '$version (build $_buildNumber)';
+    } catch (_) {
+      return 'Unknown';
+    }
+  }
+
   bool _syncing = false;
   bool _busyBackup = false;
 
@@ -52,7 +71,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   late Future<DateTime?> _lastBackup = BackupReminder().lastBackup();
   bool? _reminderOn;
   String? _upiId;
-  int _billHour = 19;
+  (int, int) _billTime = (19, 0);
   bool _nudges = true;
   NudgeSettings _nudgeSettings = (
     startMinute: NudgeService.defaultStart,
@@ -70,11 +89,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Future<void> _loadReminder() async {
     final r = ReminderService();
-    final (on, time, upi, billHour, nudges, nudgeSettings) = await (
+    final (on, time, upi, billTime, nudges, nudgeSettings) = await (
       r.enabled(),
       r.time(),
       PrefsService().get('upi_id'),
-      PrefsService().getInt(RecurringService.reminderHourKey, 19),
+      RecurringService().reminderTime(),
       NudgeService().enabled(),
       NudgeService().settings(),
     ).wait;
@@ -83,7 +102,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         _upiId = upi;
         _nudges = nudges;
         _nudgeSettings = nudgeSettings;
-        _billHour = billHour;
+        _billTime = billTime;
         _reminderOn = on;
         _reminderTime = time;
       });
@@ -91,37 +110,22 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Future<void> _editUpiId() async {
-    final controller = TextEditingController(text: _upiId ?? '');
-    final value = await showDialog<String>(
+    final value = await showAppSheet<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Your UPI ID'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          keyboardType: TextInputType.emailAddress,
-          decoration: const InputDecoration(
-            hintText: 'name@bank (leave empty to remove)',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('Save'),
-          ),
-        ],
+      builder: (_) => _ValueSheet(
+        title: 'Your UPI ID',
+        description:
+            'Added to payment requests in shared events. Leave empty to '
+            'remove it.',
+        initial: _upiId ?? '',
+        hint: 'name@bank',
+        keyboardType: TextInputType.emailAddress,
+        validate: (v) => v.isEmpty || looksLikeUpiId(v)
+            ? null
+            : "That doesn't look like a UPI ID.",
       ),
     );
-    controller.dispose();
-    if (value == null || !mounted) return;
-    if (value.isNotEmpty && !looksLikeUpiId(value)) {
-      AppSnackbar.error(context, "That doesn't look like a UPI ID.");
-      return;
-    }
+    if (value == null) return;
     await PrefsService().set('upi_id', value);
     await _loadReminder();
   }
@@ -129,16 +133,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Future<void> _pickBillTime() async {
     final picked = await showTimePicker(
       context: context,
-      initialTime: TimeOfDay(hour: _billHour, minute: 0),
+      initialTime: TimeOfDay(hour: _billTime.$1, minute: _billTime.$2),
       helpText: 'Remind the evening before at',
     );
     if (picked == null) return;
-    await PrefsService().set(
-      RecurringService.reminderHourKey,
-      '${picked.hour}',
-    );
-    await RecurringService().scheduleReminders();
-    if (mounted) setState(() => _billHour = picked.hour);
+    await RecurringService().setReminderTime(picked.hour, picked.minute);
+    if (mounted) setState(() => _billTime = (picked.hour, picked.minute));
   }
 
   String _minuteLabel(int m) =>
@@ -212,73 +212,22 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final auth = ref.watch(authProvider).state;
     final isLocal = auth.status == AuthStatus.local;
     final budget = ref.watch(expenseProviderProvider).monthlyBudget;
+    final hasUpi = _upiId?.isNotEmpty ?? false;
     final side = Responsive.centeringPadding(context);
 
     final sections = <Widget>[
-      _profile(auth, isLocal),
-      _section('Appearance', [_themeRow()]),
-      _section('Budget', [
-        _SettingsTile(
-          icon: Icons.savings_outlined,
-          title: 'Monthly budget',
-          subtitle: 'Shown on Home',
-          trailing: Text(
-            budget > 0 ? formatRupees(budget) : 'Not set',
-            style: AppTextStyles.bodyMd.copyWith(
-              fontWeight: FontWeight.w600,
-              color: budget > 0
-                  ? AppColors.textPrimary
-                  : AppColors.textTertiary,
-            ),
-          ),
-          onTap: () => _editBudget(budget),
-        ),
-        _SettingsTile(
-          icon: Icons.qr_code_2_rounded,
-          title: 'Your UPI ID',
-          subtitle: 'Added to payment requests in shared events',
-          trailing: Text(
-            _upiId == null || _upiId!.isEmpty ? 'Not set' : _upiId!,
-            style: AppTextStyles.bodyMd.copyWith(
-              color: _upiId == null || _upiId!.isEmpty
-                  ? AppColors.textTertiary
-                  : AppColors.textPrimary,
-            ),
-          ),
-          onTap: _editUpiId,
-        ),
-      ]),
-      _section('Data & sync', [
-        if (isLocal) ...[
-          _SettingsTile(
-            icon: Icons.phone_android_rounded,
-            iconColor: AppColors.textSecondary,
-            title: 'Stored on this device',
-            subtitle: 'Nothing leaves your phone',
-            showChevron: false,
-          ),
+      _section(null, [
+        _profile(auth, isLocal),
+        if (isLocal)
           _SettingsTile(
             icon: Icons.cloud_outlined,
             title: 'Connect to a server',
             subtitle: 'Back up, sync and split costs with friends',
             accent: true,
             onTap: () => context.push('/login'),
-          ),
-        ] else ...[
+          )
+        else ...[
           _syncStatusTile(),
-          _SettingsTile(
-            icon: Icons.sync_rounded,
-            title: 'Sync now',
-            subtitle: 'Upload changes and fetch new data',
-            trailing: _syncing
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : null,
-            onTap: _syncing ? null : _syncNow,
-          ),
           _SettingsTile(
             icon: Icons.phonelink_erase_rounded,
             title: 'Use on this device only',
@@ -287,12 +236,30 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ),
         ],
       ]),
+      _section('Preferences', [
+        _themeRow(),
+        _SettingsTile(
+          icon: Icons.savings_outlined,
+          title: 'Monthly budget',
+          trailing: _value(
+            budget > 0 ? formatRupees(budget) : 'Not set',
+            isSet: budget > 0,
+          ),
+          onTap: () => _editBudget(budget),
+        ),
+        _SettingsTile(
+          icon: Icons.qr_code_2_rounded,
+          title: 'UPI ID',
+          subtitle: 'For payment requests',
+          trailing: _value(hasUpi ? _upiId! : 'Not set', isSet: hasUpi),
+          onTap: _editUpiId,
+        ),
+      ]),
       _section('Reminders', [
         _SettingsTile(
           icon: Icons.notifications_active_outlined,
           title: 'Daily check-in',
-          subtitle: 'Skipped on days you have already logged something',
-          showChevron: false,
+          subtitle: "Only on days you haven't logged anything",
           trailing: Switch(
             value: _reminderOn ?? true,
             onChanged: _reminderOn == null
@@ -305,25 +272,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ),
         if (_reminderOn ?? true)
           _SettingsTile(
-            icon: Icons.schedule_rounded,
-            title: 'Reminder time',
-            trailing: Text(
-              TimeOfDay(
-                hour: _reminderTime.$1,
-                minute: _reminderTime.$2,
-              ).format(context),
-              style: AppTextStyles.bodyMd.copyWith(fontWeight: FontWeight.w600),
-            ),
+            title: 'Time',
+            trailing: _value(_timeLabel(_reminderTime)),
             onTap: _pickReminderTime,
           ),
         _SettingsTile(
           icon: Icons.tips_and_updates_outlined,
           title: 'Daytime nudges',
-          subtitle:
-              'A friendly reminder at a random time in the day. Skipped once '
-              'you have added a spend or near another reminder; fewer if you '
-              'go quiet for a while.',
-          showChevron: false,
+          subtitle: "At a random time, until you've added a spend",
           trailing: Switch(
             value: _nudges,
             onChanged: (v) async {
@@ -334,21 +290,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ),
         if (_nudges) ...[
           _SettingsTile(
-            icon: Icons.wb_sunny_outlined,
-            title: 'Nudge hours',
-            subtitle: 'Nudges only arrive between these times',
-            trailing: Text(
+            title: 'Between',
+            trailing: _value(
               '${_minuteLabel(_nudgeSettings.startMinute)} – '
               '${_minuteLabel(_nudgeSettings.endMinute)}',
-              style: AppTextStyles.bodyMd.copyWith(fontWeight: FontWeight.w600),
             ),
             onTap: _pickNudgeWindow,
           ),
           _SettingsTile(
-            icon: Icons.weekend_outlined,
             title: 'Weekdays only',
-            subtitle: 'No nudges on Saturdays and Sundays',
-            showChevron: false,
             trailing: Switch(
               value: _nudgeSettings.weekdaysOnly,
               onChanged: (v) async {
@@ -364,34 +314,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
           ),
         ],
-      ]),
-      _section('Recurring', [
         _SettingsTile(
           icon: Icons.event_repeat_rounded,
-          title: 'Bills due tomorrow',
-          subtitle: 'A reminder the day before a recurring entry',
-          trailing: Text(
-            TimeOfDay(hour: _billHour, minute: 0).format(context),
-            style: AppTextStyles.bodyMd.copyWith(fontWeight: FontWeight.w600),
-          ),
+          title: 'Upcoming bills',
+          subtitle: 'The day before a recurring entry',
+          trailing: _value(_timeLabel(_billTime)),
           onTap: _pickBillTime,
         ),
       ]),
-      _section('Export', [
-        _SettingsTile(
-          icon: Icons.table_chart_outlined,
-          title: 'Transactions spreadsheet',
-          subtitle: 'Every expense and income as a CSV file',
-          onTap: _busyBackup ? null : () => _exportCsv(transactions: true),
-        ),
-        _SettingsTile(
-          icon: Icons.fitness_center_rounded,
-          title: 'Workouts spreadsheet',
-          subtitle: 'Every set you logged as a CSV file',
-          onTap: _busyBackup ? null : () => _exportCsv(transactions: false),
-        ),
-      ]),
-      _section('Backup', [
+      _section('Backup & export', [
         FutureBuilder<DateTime?>(
           future: _lastBackup,
           builder: (context, snap) {
@@ -402,9 +333,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               subtitle: snap.connectionState != ConnectionState.done
                   ? 'Save all your data to a file'
                   : last == null
-                  ? 'Save all your data to a file · never backed up'
-                  : 'Save all your data to a file · last backup '
-                        '${backupAge(last)}',
+                  ? 'Never backed up'
+                  : 'Last backup ${backupAge(last)}',
               onTap: _busyBackup ? null : _exportBackup,
             );
           },
@@ -412,8 +342,24 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         _SettingsTile(
           icon: Icons.restore_rounded,
           title: 'Restore from backup',
-          subtitle: "Replace this phone's data with a backup file",
+          subtitle: "Replaces this phone's data",
           onTap: _busyBackup ? null : _restoreBackup,
+        ),
+        _SettingsTile(
+          icon: Icons.table_chart_outlined,
+          title: 'Export spreadsheet',
+          subtitle: 'Transactions or workouts, as CSV',
+          onTap: _busyBackup ? null : _chooseExport,
+        ),
+      ]),
+      _section('About', [
+        FutureBuilder<String>(
+          future: _version,
+          builder: (context, snap) => _SettingsTile(
+            icon: Icons.info_outline_rounded,
+            title: 'Version',
+            trailing: _value(snap.data ?? '–'),
+          ),
         ),
       ]),
       if (auth.status == AuthStatus.authenticated)
@@ -426,14 +372,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             onTap: _handleLogout,
           ),
         ]),
-      Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: Text(
-          'TrackIt 1.0',
-          textAlign: TextAlign.center,
-          style: AppTextStyles.bodySm.copyWith(color: AppColors.textTertiary),
-        ),
-      ),
     ];
 
     return Scaffold(
@@ -451,58 +389,66 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Widget _profile(AuthState auth, bool isLocal) {
     final username = isLocal ? 'You' : auth.user?['username'] ?? 'User';
     final detail = isLocal
-        ? 'Using TrackIt without an account'
+        ? 'Stored only on this device'
         : auth.user?['email'] ?? '';
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 24),
-      child: AppCard(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            Container(
-              width: 52,
-              height: 52,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                gradient: AppColors.brandGradient,
-                shape: BoxShape.circle,
-              ),
-              child: isLocal
-                  ? const Icon(Icons.person_rounded, color: Colors.white)
-                  : Text(
-                      username.isEmpty ? '?' : username[0].toUpperCase(),
-                      style: AppTextStyles.h2.copyWith(color: Colors.white),
-                    ),
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          Container(
+            width: 52,
+            height: 52,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              gradient: AppColors.brandGradient,
+              shape: BoxShape.circle,
             ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    username,
-                    style: AppTextStyles.h3,
-                    overflow: TextOverflow.ellipsis,
+            child: isLocal
+                ? const Icon(Icons.person_rounded, color: Colors.white)
+                : Text(
+                    username.isEmpty ? '?' : username[0].toUpperCase(),
+                    style: AppTextStyles.h2.copyWith(color: Colors.white),
                   ),
-                  if (detail.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      detail,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.bodyMd.copyWith(
-                        color: AppColors.textSecondary,
-                      ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  username,
+                  style: AppTextStyles.h3,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (detail.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    detail,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.bodyMd.copyWith(
+                      color: AppColors.textSecondary,
                     ),
-                  ],
+                  ),
                 ],
-              ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
+
+  /// A row's current value; greyed when nothing is set.
+  Widget _value(String text, {bool isSet = true}) => Text(
+    text,
+    style: AppTextStyles.bodyMd.copyWith(
+      color: isSet ? AppColors.textSecondary : AppColors.textTertiary,
+    ),
+  );
+
+  String _timeLabel((int, int) t) =>
+      TimeOfDay(hour: t.$1, minute: t.$2).format(context);
 
   /// A titled card of rows separated by inset dividers.
   Widget _section(String? title, List<Widget> rows) {
@@ -518,13 +464,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
           AppCard(
             padding: EdgeInsets.zero,
-            child: Column(
-              children: [
-                for (var i = 0; i < rows.length; i++) ...[
-                  if (i > 0) const Divider(height: 1, indent: 64),
-                  rows[i],
+            // So taps ripple on top of the card's colour.
+            child: Material(
+              type: MaterialType.transparency,
+              child: Column(
+                children: [
+                  for (var i = 0; i < rows.length; i++) ...[
+                    if (i > 0) const Divider(height: 1, indent: 64),
+                    rows[i],
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ],
@@ -582,11 +532,23 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   Future<void> _editBudget(double current) async {
-    final saved = await showAppSheet<double>(
+    final text = await showAppSheet<String>(
       context: context,
-      builder: (_) => _BudgetSheet(initial: current),
+      builder: (_) => _ValueSheet(
+        title: 'Monthly budget',
+        description: 'How much you plan to spend in a month.',
+        initial: current > 0 ? current.toStringAsFixed(0) : '',
+        hint: 'e.g. 30000',
+        prefix: '₹ ',
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        validate: (v) => (double.tryParse(v) ?? 0) > 0
+            ? null
+            : 'Enter an amount above zero.',
+      ),
     );
-    if (saved == null) return;
+    if (text == null) return;
+    final saved = double.parse(text);
     await ref.read(expenseProviderProvider).updateBudget(saved);
     if (mounted) {
       AppSnackbar.success(
@@ -596,7 +558,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
   }
 
-  /// "Everything is uploaded" or "3 changes waiting to upload", with when
+  /// "All synced" or "3 changes to upload", with when
   /// the last sync finished.
   Widget _syncStatusTile() {
     return FutureBuilder<(DateTime?, int)>(
@@ -612,11 +574,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               ? Icons.cloud_upload_outlined
               : Icons.cloud_done_outlined,
           iconColor: waiting ? AppColors.accent : AppColors.income,
-          title: waiting
-              ? '${_count(pending, 'change')} waiting to upload'
-              : 'Everything is uploaded',
+          title: !snapshot.hasData
+              ? 'Sync'
+              : waiting
+              ? '${_count(pending, 'change')} to upload'
+              : 'All synced',
           subtitle: snapshot.hasData ? when : 'Checking…',
-          showChevron: false,
+          trailing: _syncing
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : TextButton(onPressed: _syncNow, child: const Text('Sync now')),
         );
       },
     );
@@ -666,6 +636,46 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       _busyBackup = false;
       _lastBackup = BackupReminder().lastBackup();
     });
+  }
+
+  Future<void> _chooseExport() async {
+    final transactions = await showAppSheet<bool>(
+      context: context,
+      builder: (context) => GlassContainer(
+        sheet: true,
+        borderRadius: 24,
+        padding: const EdgeInsets.symmetric(vertical: 24),
+        child: Material(
+          type: MaterialType.transparency,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Text('Export spreadsheet', style: AppTextStyles.h2),
+                ),
+                _SettingsTile(
+                  icon: Icons.receipt_long_outlined,
+                  title: 'Transactions',
+                  subtitle: 'Every expense and income',
+                  onTap: () => Navigator.pop(context, true),
+                ),
+                _SettingsTile(
+                  icon: Icons.fitness_center_rounded,
+                  title: 'Workouts',
+                  subtitle: 'Every set you logged',
+                  onTap: () => Navigator.pop(context, false),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (transactions == null || !mounted) return;
+    await _exportCsv(transactions: transactions);
   }
 
   Future<void> _exportCsv({required bool transactions}) async {
@@ -858,8 +868,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 enum _UnsyncedChoice { cancel, syncFirst, leave }
 
 /// One settings row: tinted icon, title, optional subtitle and trailing.
+/// Without an icon it reads as a detail of the row above.
 class _SettingsTile extends StatelessWidget {
-  final IconData icon;
+  final IconData? icon;
   final Color? iconColor;
   final String title;
   final String? subtitle;
@@ -872,7 +883,7 @@ class _SettingsTile extends StatelessWidget {
   final bool destructive;
 
   const _SettingsTile({
-    required this.icon,
+    this.icon,
     required this.title,
     this.iconColor,
     this.subtitle,
@@ -901,7 +912,12 @@ class _SettingsTile extends StatelessWidget {
     final text = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: titleStyle.copyWith(color: color)),
+        Text(
+          title,
+          style: icon == null
+              ? AppTextStyles.bodyMd.copyWith(color: AppColors.textPrimary)
+              : titleStyle.copyWith(color: color),
+        ),
         if (subtitle != null) ...[
           const SizedBox(height: 2),
           Text(subtitle!, style: subtitleStyle),
@@ -912,10 +928,16 @@ class _SettingsTile extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: trailing is Switch ? 8 : 14,
+        ),
         child: Row(
           children: [
-            _TileIcon(icon: icon, color: color ?? iconColor),
+            if (icon != null)
+              _TileIcon(icon: icon!, color: color ?? iconColor)
+            else
+              const SizedBox(width: 34),
             const SizedBox(width: 14),
             Expanded(
               // A value that leaves the title too little room (a large
@@ -957,20 +979,35 @@ class _TileIcon extends StatelessWidget {
   }
 }
 
-/// Bottom sheet for typing a new monthly budget; pops with the amount.
-class _BudgetSheet extends StatefulWidget {
-  final double initial;
+/// Bottom sheet for typing one value; pops with the trimmed text once
+/// [validate] accepts it, and shows its message under the field until then.
+class _ValueSheet extends StatefulWidget {
+  final String title;
+  final String description;
+  final String initial;
+  final String hint;
+  final String? prefix;
+  final TextInputType keyboardType;
+  final List<TextInputFormatter>? inputFormatters;
+  final String? Function(String value) validate;
 
-  const _BudgetSheet({required this.initial});
+  const _ValueSheet({
+    required this.title,
+    required this.description,
+    required this.initial,
+    required this.hint,
+    required this.keyboardType,
+    required this.validate,
+    this.prefix,
+    this.inputFormatters,
+  });
 
   @override
-  State<_BudgetSheet> createState() => _BudgetSheetState();
+  State<_ValueSheet> createState() => _ValueSheetState();
 }
 
-class _BudgetSheetState extends State<_BudgetSheet> {
-  late final _controller = TextEditingController(
-    text: widget.initial > 0 ? widget.initial.toStringAsFixed(0) : '',
-  );
+class _ValueSheetState extends State<_ValueSheet> {
+  late final _controller = TextEditingController(text: widget.initial);
   String? _error;
 
   @override
@@ -980,12 +1017,13 @@ class _BudgetSheetState extends State<_BudgetSheet> {
   }
 
   void _save() {
-    final amount = double.tryParse(_controller.text);
-    if (amount == null || amount <= 0) {
-      setState(() => _error = 'Enter an amount above zero.');
+    final value = _controller.text.trim();
+    final error = widget.validate(value);
+    if (error != null) {
+      setState(() => _error = error);
       return;
     }
-    Navigator.pop(context, amount);
+    Navigator.pop(context, value);
   }
 
   @override
@@ -1006,7 +1044,7 @@ class _BudgetSheetState extends State<_BudgetSheet> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('Monthly budget', style: AppTextStyles.h2),
+              Expanded(child: Text(widget.title, style: AppTextStyles.h2)),
               IconButton(
                 onPressed: () => Navigator.pop(context),
                 icon: const Icon(Icons.close),
@@ -1016,7 +1054,7 @@ class _BudgetSheetState extends State<_BudgetSheet> {
           ),
           const SizedBox(height: 4),
           Text(
-            'How much you plan to spend in a month.',
+            widget.description,
             style: AppTextStyles.bodyMd.copyWith(
               color: AppColors.textSecondary,
             ),
@@ -1025,8 +1063,8 @@ class _BudgetSheetState extends State<_BudgetSheet> {
           TextField(
             controller: _controller,
             autofocus: true,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            keyboardType: widget.keyboardType,
+            inputFormatters: widget.inputFormatters,
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => _save(),
             onChanged: (_) {
@@ -1034,8 +1072,8 @@ class _BudgetSheetState extends State<_BudgetSheet> {
             },
             style: AppTextStyles.h2,
             decoration: InputDecoration(
-              prefixText: '₹ ',
-              hintText: 'e.g. 30000',
+              prefixText: widget.prefix,
+              hintText: widget.hint,
               errorText: _error,
             ),
           ),
