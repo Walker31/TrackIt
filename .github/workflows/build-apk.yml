@@ -61,7 +61,8 @@ jobs:
       # The run number is the versionCode, so each build is a newer version.
       # One APK per CPU type is about a third the size of a universal one;
       # practically every current phone takes the arm64-v8a build.
-      - run: flutter build apk --release --split-per-abi --build-number=${{ github.run_number }}
+      # BUILD_NUMBER is what Settings shows next to the version.
+      - run: flutter build apk --release --split-per-abi --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }}
 
       - uses: actions/upload-artifact@v4
         with:
@@ -90,3 +91,19 @@ jobs:
             --title "TrackIt ${tag}" \
             --generate-notes \
             --latest
+
+      # Only the newest build stays on the Releases page. Runs only once the
+      # new release is up, and never touches a newer build's release.
+      - name: Delete older releases
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --limit 200 --json tagName --jq '.[].tagName' > tags.txt
+          while read -r tag; do
+            [[ "$tag" =~ ^v[0-9.]+-build\.([0-9]+)$ ]] || continue
+            if (( BASH_REMATCH[1] < ${{ github.run_number }} )); then
+              gh release delete "$tag" --yes --cleanup-tag \
+                || echo "::warning::Could not delete release $tag"
+            fi
+          done < tags.txt
